@@ -1,6 +1,5 @@
 """
 Client Manager Module
-Manages multiple clients and their website data.
 """
 
 import json
@@ -12,27 +11,9 @@ from datetime import datetime
 class ClientManager:
     """Manages client information and website data."""
     
-    def __init__(self, clients_file: str = "./data/clients.json"):
-        """
-        Initialize the client manager.
-        
-        Args:
-            clients_file: Path to the clients database file
-        """
-        # Get project root directory (parent of src/)
-        if os.path.basename(os.getcwd()) == 'src':
-            # Running from src/ folder
-            self.project_root = os.path.dirname(os.getcwd())
-        else:
-            # Running from project root
-            self.project_root = os.getcwd()
-        
-        # Make clients_file path absolute relative to project root
-        if not os.path.isabs(clients_file):
-            self.clients_file = os.path.join(self.project_root, clients_file)
-        else:
-            self.clients_file = clients_file
-            
+    def __init__(self, clients_file: str = "data/clients.json"):
+        """Initialize the client manager."""
+        self.clients_file = clients_file
         self.clients = self._load_clients()
     
     def _load_clients(self) -> Dict:
@@ -56,21 +37,8 @@ class ClientManager:
         whatsapp_number: str,
         ai_model: str = "openai"
     ) -> bool:
-        """
-        Add a new client.
-        
-        Args:
-            client_id: Unique client identifier
-            name: Client name
-            website_url: Client's website URL
-            whatsapp_number: Client's WhatsApp number
-            ai_model: AI model to use (openai or gemini)
-            
-        Returns:
-            True if successful
-        """
-        # Create absolute path for vector store
-        vector_store_path = os.path.join(self.project_root, "data", "clients", client_id, "chroma_db")
+        """Add a new client."""
+        vector_store_path = f"data/clients/{client_id}/chroma_db"
         
         self.clients[client_id] = {
             "name": name,

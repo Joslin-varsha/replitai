@@ -1,17 +1,12 @@
 """
-Simplified API - Returns JSON responses for AI queries
-No WhatsApp integration - just clean API endpoints
+AI Query API - Simple JSON API for WhatsApp integration
 """
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 import os
-import sys
 from dotenv import load_dotenv
-
-# Add src directory to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from client_manager import ClientManager
 from ai_agent import OpenAIAgent, GeminiAgent
@@ -53,24 +48,7 @@ async def root():
 
 @app.post("/query", response_model=QueryResponse)
 async def query_ai(request: QueryRequest) -> QueryResponse:
-    """
-    Query AI agent for a specific client.
-    
-    Request JSON:
-    {
-        "client_id": "client1",
-        "question": "What products do you offer?"
-    }
-    
-    Response JSON:
-    {
-        "success": true,
-        "client_id": "client1",
-        "question": "What products do you offer?",
-        "answer": "We offer...",
-        "sources": [{"url": "...", "title": "..."}]
-    }
-    """
+    """Query AI agent for a specific client."""
     try:
         client_info = client_manager.get_client(request.client_id)
         
@@ -149,21 +127,23 @@ def _load_agent_for_client(client_id: str, client_info: dict):
         ai_model = client_info.get("ai_model", "openai")
         vector_store_path = client_info.get("vector_store_path")
         
+        if not vector_store_path:
+            print(f"No vector store path for {client_id}")
+            return None
+        
         # Check if ChromaDB data exists
         chroma_db_file = os.path.join(vector_store_path, "chroma.sqlite3")
         if not os.path.exists(chroma_db_file):
-            print(f"Vector store not found for {client_id} at {vector_store_path}")
-            print(f"Looking for: {chroma_db_file}")
+            print(f"Vector store not found: {chroma_db_file}")
             return None
         
         if ai_model == "openai":
             api_key = os.getenv("OPENAI_API_KEY")
             if not api_key:
-                print("OPENAI_API_KEY not found")
+                print("OPENAI_API_KEY not found in environment")
                 return None
             agent = OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
             
-            # Verify the agent loaded successfully
             if not agent.vectorstore:
                 print(f"Failed to load vector store for {client_id}")
                 return None
@@ -172,11 +152,10 @@ def _load_agent_for_client(client_id: str, client_info: dict):
         elif ai_model == "gemini":
             api_key = os.getenv("GEMINI_API_KEY")
             if not api_key:
-                print("GEMINI_API_KEY not found")
+                print("GEMINI_API_KEY not found in environment")
                 return None
             agent = GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
             
-            # Verify the agent loaded successfully
             if not agent.vectorstore:
                 print(f"Failed to load vector store for {client_id}")
                 return None

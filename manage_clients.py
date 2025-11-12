@@ -1,10 +1,9 @@
 """
 Client Management Script
-Script to add, list, and remove clients.
 """
 
 import sys
-from src.client_manager import ClientManager
+from client_manager import ClientManager
 
 
 def main():

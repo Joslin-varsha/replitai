@@ -1,46 +1,59 @@
-# AI Query API - Website Content Chatbot
+# AI Query API - WhatsApp Chatbot Backend
 
-Simple API to query AI agents trained on website content. Returns JSON responses.
+Simple API that returns JSON responses based on trained website content. Integrates with your WhatsApp SaaS.
 
-## Quick Start
+## ✅ Simple Setup
 
-### 1. Add a Client
+### 1. Set API Key
 
+**OpenAI (Recommended):**
 ```bash
-python manage_clients.py add client1 "Store Name" "https://website.com" "+123456" openai
+export OPENAI_API_KEY="sk-your-key-here"
 ```
 
-### 2. Train AI on Website
-
+**OR Gemini (Cheaper):**
 ```bash
-python train_client.py client1 50
+export GEMINI_API_KEY="your-key-here"
 ```
 
-Crawls up to 50 pages and trains the AI agent.
+### 2. Add Client
 
-### 3. Query via API
-
-**Start the server:**
 ```bash
-python src/api.py
+python manage_clients.py add demo "Store Name" "https://mayilo.com" "+123456" openai
 ```
 
-**Test query:**
+### 3. Train AI
+
 ```bash
-python test_api.py query client1 "What products do you offer?"
+python train_client.py demo 50
 ```
 
-## API Endpoints
+Crawls 50 pages and trains the AI.
+
+### 4. Start API
+
+```bash
+python api.py
+```
+
+API runs on `http://localhost:5000`
+
+### 5. Test
+
+```bash
+python test_api.py list
+python test_api.py query demo "What products do you sell?"
+```
+
+## 📡 API Endpoints
 
 ### POST /query
-
-Query AI agent and get JSON response.
 
 **Request:**
 ```json
 {
-  "client_id": "client1",
-  "question": "What products do you sell?"
+  "client_id": "demo",
+  "question": "What products do you offer?"
 }
 ```
 
@@ -48,12 +61,10 @@ Query AI agent and get JSON response.
 ```json
 {
   "success": true,
-  "client_id": "client1",
-  "question": "What products do you sell?",
-  "answer": "We offer premium widgets including...",
-  "sources": [
-    {"url": "https://...", "title": "Products"}
-  ]
+  "client_id": "demo",
+  "question": "What products do you offer?",
+  "answer": "We offer premium...",
+  "sources": [{"url": "...", "title": "..."}]
 }
 ```
 
@@ -63,62 +74,70 @@ List all clients.
 
 ### GET /client/{client_id}
 
-Get specific client info.
+Get client info.
 
-## Integration
-
-Use this API with your WhatsApp SaaS:
+## 🔌 WhatsApp Integration
 
 ```python
 import requests
 
-response = requests.post("http://your-api.com/query", json={
-    "client_id": "client1",
+response = requests.post("http://localhost:5000/query", json={
+    "client_id": "demo",
     "question": customer_message
 })
 
 data = response.json()
 if data["success"]:
-    send_to_whatsapp(customer_number, data["answer"])
+    send_whatsapp(customer_number, data["answer"])
 ```
 
-## Configuration
-
-Add API keys to `.env`:
-```
-OPENAI_API_KEY=your_key_here
-# OR
-GEMINI_API_KEY=your_key_here
-```
-
-## Files Structure
+## 📁 Project Structure
 
 ```
-src/
-├── api.py              # Main API server
-├── website_crawler.py  # Website scraper
-├── content_processor.py # Content chunking
-├── ai_agent.py         # AI query handler
-└── client_manager.py   # Client management
-
-Scripts:
-- manage_clients.py     # Add/remove clients
-- train_client.py       # Train AI on websites
-- test_api.py          # Test queries
-
-Data:
-- data/clients.json    # Client info
-- data/clients/        # Trained AI data
+.
+├── api.py                  # Main API server
+├── client_manager.py       # Client database
+├── ai_agent.py            # AI query handler
+├── website_crawler.py     # Website scraper
+├── content_processor.py   # Content chunking
+├── manage_clients.py      # Add/remove clients
+├── train_client.py        # Train AI
+├── test_api.py           # Test queries
+└── data/
+    ├── clients.json      # Client database
+    └── clients/          # Trained AI data
+        └── {client_id}/
+            └── chroma_db/
 ```
 
-## Supported Websites
+## 🛠 All Commands
+
+**Manage Clients:**
+```bash
+python manage_clients.py add <id> <name> <url> <phone> <model>
+python manage_clients.py list
+python manage_clients.py remove <id>
+```
+
+**Train AI:**
+```bash
+python train_client.py <client_id> [max_pages]
+```
+
+**Test API:**
+```bash
+python test_api.py list
+python test_api.py query <client_id> "question"
+```
+
+## ⚙️ Supported Platforms
 
 - Shopify stores
 - WooCommerce stores
-- Any regular website
+- Any website
 
-## Cost Optimization
+## 💰 Cost Optimization
 
-- Use Gemini (cheaper than OpenAI)
-- Set lower max_pages when training
+- Use `gemini` model (cheaper than OpenAI)
+- Reduce `max_pages` when training
 - Cache responses in your app

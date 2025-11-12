@@ -1,28 +1,20 @@
 """
 Client Training Script
-Script to crawl a client's website and train the AI agent.
 """
 
 import os
 import sys
 from dotenv import load_dotenv
 
-from src.website_crawler import WebsiteCrawler
-from src.content_processor import ContentProcessor
-from src.client_manager import ClientManager
-from src.ai_agent import OpenAIAgent, GeminiAgent
+from website_crawler import WebsiteCrawler
+from content_processor import ContentProcessor
+from client_manager import ClientManager
 
 load_dotenv()
 
 
 def train_client(client_id: str, max_pages: int = 50):
-    """
-    Train AI agent for a specific client.
-    
-    Args:
-        client_id: Client ID to train
-        max_pages: Maximum pages to crawl
-    """
+    """Train AI agent for a specific client."""
     client_manager = ClientManager()
     client_info = client_manager.get_client(client_id)
     
