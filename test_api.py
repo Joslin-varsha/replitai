@@ -15,47 +15,61 @@ def test_query(client_id: str, question: str):
     print(f"Client: {client_id}")
     print(f"Question: {question}\n")
     
-    response = requests.post(
-        f"{API_URL}/query",
-        json={
-            "client_id": client_id,
-            "question": question
-        }
-    )
-    
-    data = response.json()
-    
-    print("Response JSON:")
-    print(json.dumps(data, indent=2))
-    
-    if data["success"]:
-        print(f"\n✅ Answer: {data['answer']}")
-        if data["sources"]:
-            print(f"\n📚 Sources ({len(data['sources'])}):")
-            for src in data["sources"]:
-                print(f"  - {src['title']}: {src['url']}")
-    else:
-        print(f"\n❌ Error: {data.get('error', 'Unknown error')}")
+    try:
+        response = requests.post(
+            f"{API_URL}/query",
+            json={
+                "client_id": client_id,
+                "question": question
+            }
+        )
+        response.raise_for_status()
+        
+        data = response.json()
+        
+        print("Response JSON:")
+        print(json.dumps(data, indent=2))
+        
+        if data.get("success"):
+            print(f"\n✅ Answer: {data['answer']}")
+            if data.get("sources"):
+                print(f"\n📚 Sources ({len(data['sources'])}):")
+                for src in data["sources"]:
+                    print(f"  - {src['title']}: {src['url']}")
+        else:
+            print(f"\n❌ Error: {data.get('error', 'Unknown error')}")
+    except requests.exceptions.ConnectionError:
+        print("❌ Error: Cannot connect to API server.")
+        print("Make sure the server is running: python src/api.py")
+    except Exception as e:
+        print(f"❌ Error: {e}")
 
 
 def list_clients():
     """List all clients."""
     print("\n=== Available Clients ===\n")
     
-    response = requests.get(f"{API_URL}/clients")
-    data = response.json()
-    
-    if data["success"] and data["clients"]:
-        for client in data["clients"]:
-            print(f"ID: {client['client_id']}")
-            print(f"Name: {client['name']}")
-            print(f"Website: {client['website_url']}")
-            print(f"AI Model: {client['ai_model']}")
-            print(f"Last Trained: {client.get('last_crawled', 'Never')}")
-            print("-" * 50)
-    else:
-        print("No clients found. Add one with:")
-        print('python manage_clients.py add client1 "Store Name" "https://website.com" "+123456" openai')
+    try:
+        response = requests.get(f"{API_URL}/clients")
+        response.raise_for_status()
+        data = response.json()
+        
+        if data.get("success") and data.get("clients"):
+            for client in data["clients"]:
+                print(f"ID: {client['client_id']}")
+                print(f"Name: {client['name']}")
+                print(f"Website: {client['website_url']}")
+                print(f"AI Model: {client['ai_model']}")
+                print(f"Last Trained: {client.get('last_crawled', 'Never')}")
+                print("-" * 50)
+        else:
+            print("No clients found. Add one with:")
+            print('python manage_clients.py add client1 "Store Name" "https://website.com" "+123456" openai')
+    except requests.exceptions.ConnectionError:
+        print("❌ Error: Cannot connect to API server.")
+        print("Make sure the server is running: python src/api.py")
+    except Exception as e:
+        print(f"❌ Error: {e}")
 
 
 if __name__ == "__main__":
