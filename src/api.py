@@ -145,8 +145,11 @@ def _load_agent_for_client(client_id: str, client_info: dict):
         ai_model = client_info.get("ai_model", "openai")
         vector_store_path = client_info.get("vector_store_path")
         
-        if not os.path.exists(vector_store_path):
+        # Check if ChromaDB data exists
+        chroma_db_file = os.path.join(vector_store_path, "chroma.sqlite3")
+        if not os.path.exists(chroma_db_file):
             print(f"Vector store not found for {client_id} at {vector_store_path}")
+            print(f"Looking for: {chroma_db_file}")
             return None
         
         if ai_model == "openai":
@@ -154,14 +157,26 @@ def _load_agent_for_client(client_id: str, client_info: dict):
             if not api_key:
                 print("OPENAI_API_KEY not found")
                 return None
-            return OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
+            agent = OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
+            
+            # Verify the agent loaded successfully
+            if not agent.vectorstore:
+                print(f"Failed to load vector store for {client_id}")
+                return None
+            return agent
         
         elif ai_model == "gemini":
             api_key = os.getenv("GEMINI_API_KEY")
             if not api_key:
                 print("GEMINI_API_KEY not found")
                 return None
-            return GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
+            agent = GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
+            
+            # Verify the agent loaded successfully
+            if not agent.vectorstore:
+                print(f"Failed to load vector store for {client_id}")
+                return None
+            return agent
         
         else:
             print(f"Unknown AI model: {ai_model}")
@@ -169,6 +184,8 @@ def _load_agent_for_client(client_id: str, client_info: dict):
             
     except Exception as e:
         print(f"Error loading agent: {e}")
+        import traceback
+        traceback.print_exc()
         return None
 
 
