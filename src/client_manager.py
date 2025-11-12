@@ -19,7 +19,20 @@ class ClientManager:
         Args:
             clients_file: Path to the clients database file
         """
-        self.clients_file = clients_file
+        # Get project root directory (parent of src/)
+        if os.path.basename(os.getcwd()) == 'src':
+            # Running from src/ folder
+            self.project_root = os.path.dirname(os.getcwd())
+        else:
+            # Running from project root
+            self.project_root = os.getcwd()
+        
+        # Make clients_file path absolute relative to project root
+        if not os.path.isabs(clients_file):
+            self.clients_file = os.path.join(self.project_root, clients_file)
+        else:
+            self.clients_file = clients_file
+            
         self.clients = self._load_clients()
     
     def _load_clients(self) -> Dict:
@@ -56,6 +69,9 @@ class ClientManager:
         Returns:
             True if successful
         """
+        # Create absolute path for vector store
+        vector_store_path = os.path.join(self.project_root, "data", "clients", client_id, "chroma_db")
+        
         self.clients[client_id] = {
             "name": name,
             "website_url": website_url,
@@ -63,7 +79,7 @@ class ClientManager:
             "ai_model": ai_model,
             "created_at": datetime.now().isoformat(),
             "last_crawled": None,
-            "vector_store_path": f"./data/clients/{client_id}/chroma_db"
+            "vector_store_path": vector_store_path
         }
         self._save_clients()
         print(f"Added client: {name} ({client_id})")

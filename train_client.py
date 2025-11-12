@@ -54,7 +54,8 @@ def train_client(client_id: str, max_pages: int = 50):
     ai_model = client_info.get('ai_model', 'openai')
     vector_store_path = client_info.get('vector_store_path')
     
-    os.makedirs(os.path.dirname(vector_store_path), exist_ok=True)
+    if vector_store_path:
+        os.makedirs(vector_store_path, exist_ok=True)
     
     if ai_model == 'openai':
         api_key = os.getenv('OPENAI_API_KEY')

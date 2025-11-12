@@ -7,7 +7,11 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 import os
+import sys
 from dotenv import load_dotenv
+
+# Add src directory to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from client_manager import ClientManager
 from ai_agent import OpenAIAgent, GeminiAgent
