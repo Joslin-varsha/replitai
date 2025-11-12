@@ -5,8 +5,9 @@ Handles AI-powered responses using OpenAI or Gemini with RAG.
 
 from typing import Optional, Dict, Any
 from langchain_community.vectorstores import Chroma
-from langchain.chains import RetrievalQA
-from langchain.prompts import PromptTemplate
+from langchain_core.prompts import PromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnablePassthrough
 import os
 
 
@@ -55,7 +56,7 @@ class AIAgent:
                 return None
         return None
     
-    def _create_qa_chain(self) -> Optional[RetrievalQA]:
+    def _create_qa_chain(self):
         """Create the QA chain with retrieval."""
         if not self.vectorstore:
             print("No vector store available. Please train the agent first.")
@@ -73,22 +74,24 @@ Customer Question: {question}
 
 Helpful Answer:"""
         
-        QA_PROMPT = PromptTemplate(
+        prompt = PromptTemplate(
             template=template,
             input_variables=["context", "question"]
         )
         
-        qa_chain = RetrievalQA.from_chain_type(
-            llm=self.llm,
-            chain_type="stuff",
-            retriever=self.vectorstore.as_retriever(
-                search_kwargs={"k": 4}
-            ),
-            return_source_documents=True,
-            chain_type_kwargs={"prompt": QA_PROMPT}
+        retriever = self.vectorstore.as_retriever(search_kwargs={"k": 4})
+        
+        def format_docs(docs):
+            return "\n\n".join(doc.page_content for doc in docs)
+        
+        qa_chain = (
+            {"context": retriever | format_docs, "question": RunnablePassthrough()}
+            | prompt
+            | self.llm
+            | StrOutputParser()
         )
         
-        return qa_chain
+        return (qa_chain, retriever)
     
     def answer_question(self, question: str) -> Dict[str, Any]:
         """
@@ -107,18 +110,20 @@ Helpful Answer:"""
             }
         
         try:
-            result = self.qa_chain({"query": question})
+            chain, retriever = self.qa_chain
             
+            answer = chain.invoke(question)
+            
+            docs = retriever.get_relevant_documents(question)
             sources = []
-            if result.get("source_documents"):
-                for doc in result["source_documents"]:
-                    sources.append({
-                        "url": doc.metadata.get("url", ""),
-                        "title": doc.metadata.get("title", "")
-                    })
+            for doc in docs:
+                sources.append({
+                    "url": doc.metadata.get("url", ""),
+                    "title": doc.metadata.get("title", "")
+                })
             
             return {
-                "answer": result["result"],
+                "answer": answer,
                 "sources": sources
             }
             
