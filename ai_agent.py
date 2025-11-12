@@ -114,7 +114,8 @@ Helpful Answer:"""
             
             answer = chain.invoke(question)
             
-            docs = retriever.get_relevant_documents(question)
+            # Use invoke instead of get_relevant_documents (new LangChain API)
+            docs = retriever.invoke(question)
             sources = []
             for doc in docs:
                 sources.append({
@@ -129,6 +130,8 @@ Helpful Answer:"""
             
         except Exception as e:
             print(f"Error answering question: {e}")
+            import traceback
+            traceback.print_exc()
             return {
                 "answer": "I apologize, but I encountered an error. Please try again or contact support.",
                 "sources": []
