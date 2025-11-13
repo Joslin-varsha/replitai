@@ -146,7 +146,6 @@ class ChatController:
             return {"answer": "OpenAI API key not configured", "tools_used": []}
         
         llm = ChatOpenAI(
-            api_key=api_key,
             model="gpt-4o-mini",
             temperature=temperature
         )
