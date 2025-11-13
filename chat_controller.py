@@ -1,0 +1,296 @@
+"""
+Chat Controller
+Single conversational agent with memory + function calling
+"""
+
+import os
+import json
+from typing import Dict, List, Any, Optional
+from dotenv import load_dotenv
+
+from conversation_memory import ConversationMemory
+from client_config import ClientConfig
+from ecommerce_tools import EcommerceTools
+from ai_agent import OpenAIAgent, GeminiAgent
+
+load_dotenv()
+
+
+class ChatController:
+    """Main conversational controller with memory and tool calling."""
+    
+    def __init__(self):
+        """Initialize chat controller."""
+        self.memory = ConversationMemory()
+        self.config_manager = ClientConfig()
+        self.loaded_agents = {}  # Cache loaded agents per client
+    
+    def chat(
+        self,
+        client_id: str,
+        user_id: str,
+        message: str
+    ) -> Dict[str, Any]:
+        """
+        Process a chat message with memory and function calling.
+        
+        Args:
+            client_id: Client ID
+            user_id: User ID (phone number or chat ID)
+            message: User's message
+        
+        Returns:
+            Dictionary with response and metadata
+        """
+        try:
+            # Get conversation context
+            context = self.memory.get_user_context(client_id, user_id)
+            conversation_id = context["conversation_id"]
+            
+            # Save user message
+            self.memory.add_message(conversation_id, "user", message)
+            
+            # Get client configuration
+            config = self.config_manager.get_config(client_id)
+            
+            # Check if function calling is enabled
+            function_calling_enabled = config.get("features_enabled", {}).get("function_calling", False)
+            
+            if function_calling_enabled:
+                # Use function calling capable agent
+                response = self._process_with_function_calling(
+                    client_id, conversation_id, message, context, config
+                )
+            else:
+                # Use simple RAG agent
+                response = self._process_with_rag(client_id, message)
+            
+            # Save assistant response
+            self.memory.add_message(
+                conversation_id,
+                "assistant",
+                response["answer"],
+                metadata={
+                    "tools_used": response.get("tools_used", []),
+                    "sources": response.get("sources", [])
+                }
+            )
+            
+            return {
+                "success": True,
+                "answer": response["answer"],
+                "tools_used": response.get("tools_used", []),
+                "sources": response.get("sources", []),
+                "conversation_id": conversation_id
+            }
+            
+        except Exception as e:
+            print(f"Error in chat: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "success": False,
+                "answer": "I apologize, but I encountered an error. Please try again.",
+                "error": str(e)
+            }
+    
+    def _process_with_function_calling(
+        self,
+        client_id: str,
+        conversation_id: int,
+        message: str,
+        context: Dict,
+        config: Dict
+    ) -> Dict[str, Any]:
+        """Process message with function calling capabilities."""
+        # Initialize tools
+        tools = EcommerceTools(client_id)
+        
+        # Get AI model
+        ai_model = config.get("ai_settings", {}).get("model", "openai")
+        temperature = config.get("ai_settings", {}).get("temperature", 0.7)
+        
+        # Build conversation history for context
+        messages = self._build_message_history(context)
+        messages.append({"role": "user", "content": message})
+        
+        # Get OpenAI function calling (Gemini also supports it)
+        if ai_model == "openai":
+            response = self._call_openai_with_tools(messages, tools, temperature)
+        else:
+            response = self._call_gemini_with_tools(messages, tools, temperature)
+        
+        # Log tool executions
+        for tool_call in response.get("tools_used", []):
+            self.memory.log_tool_execution(
+                conversation_id,
+                tool_call["name"],
+                tool_call["arguments"],
+                tool_call["result"],
+                tool_call.get("success", True)
+            )
+        
+        return response
+    
+    def _call_openai_with_tools(
+        self,
+        messages: List[Dict],
+        tools: EcommerceTools,
+        temperature: float
+    ) -> Dict[str, Any]:
+        """Call OpenAI with function calling."""
+        from langchain_openai import ChatOpenAI
+        
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            return {"answer": "OpenAI API key not configured", "tools_used": []}
+        
+        llm = ChatOpenAI(
+            api_key=api_key,
+            model="gpt-4o-mini",
+            temperature=temperature
+        )
+        
+        # Get available tools
+        tool_definitions = tools.get_available_tools()
+        
+        # System message
+        system_message = {
+            "role": "system",
+            "content": """You are a helpful customer service assistant. You can:
+1. Answer questions about the business using your knowledge
+2. Look up order status and tracking information
+3. Search for products and provide details
+4. Help initiate returns
+
+Always be helpful, professional, and friendly. If you need to look up information, use the available tools."""
+        }
+        
+        messages_with_system = [system_message] + messages
+        
+        # First call to get tool requests
+        from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+        
+        lc_messages = []
+        for msg in messages_with_system:
+            if msg["role"] == "system":
+                lc_messages.append(SystemMessage(content=msg["content"]))
+            elif msg["role"] == "user":
+                lc_messages.append(HumanMessage(content=msg["content"]))
+            elif msg["role"] == "assistant":
+                lc_messages.append(AIMessage(content=msg["content"]))
+        
+        response = llm.invoke(lc_messages)
+        
+        # Check if tools were called
+        tools_used = []
+        final_answer = response.content
+        
+        if hasattr(response, 'tool_calls') and response.tool_calls:
+            # Execute tools
+            for tool_call in response.tool_calls:
+                tool_name = tool_call["name"]
+                arguments = tool_call["args"]
+                
+                # Execute tool
+                result = tools.execute_tool(tool_name, arguments)
+                
+                tools_used.append({
+                    "name": tool_name,
+                    "arguments": arguments,
+                    "result": result,
+                    "success": result.get("success", False)
+                })
+            
+            # Make second call with tool results
+            tool_message = f"\n\nTool results: {json.dumps(tools_used, indent=2)}"
+            lc_messages.append(AIMessage(content=response.content))
+            lc_messages.append(HumanMessage(content=tool_message))
+            
+            final_response = llm.invoke(lc_messages)
+            final_answer = final_response.content
+        
+        return {
+            "answer": final_answer,
+            "tools_used": tools_used,
+            "sources": []
+        }
+    
+    def _call_gemini_with_tools(
+        self,
+        messages: List[Dict],
+        tools: EcommerceTools,
+        temperature: float
+    ) -> Dict[str, Any]:
+        """Call Gemini with function calling."""
+        # Simplified - Gemini also supports function calling
+        # For MVP, fallback to simple response
+        return {
+            "answer": "Gemini function calling not yet implemented in MVP. Please use OpenAI model.",
+            "tools_used": [],
+            "sources": []
+        }
+    
+    def _process_with_rag(self, client_id: str, message: str) -> Dict[str, Any]:
+        """Process with simple RAG (no function calling)."""
+        # Get or load RAG agent
+        if client_id not in self.loaded_agents:
+            agent = self._load_rag_agent(client_id)
+            if agent:
+                self.loaded_agents[client_id] = agent
+        
+        agent = self.loaded_agents.get(client_id)
+        
+        if not agent:
+            return {
+                "answer": "I apologize, but I'm not fully configured yet. Please contact support.",
+                "sources": []
+            }
+        
+        result = agent.answer_question(message)
+        return {
+            "answer": result["answer"],
+            "sources": result["sources"],
+            "tools_used": []
+        }
+    
+    def _load_rag_agent(self, client_id: str):
+        """Load RAG agent for client."""
+        from client_manager import ClientManager
+        
+        manager = ClientManager()
+        client_info = manager.get_client(client_id)
+        
+        if not client_info:
+            return None
+        
+        ai_model = client_info.get("ai_model", "openai")
+        vector_store_path = client_info.get("vector_store_path")
+        
+        if not vector_store_path or not os.path.exists(os.path.join(vector_store_path, "chroma.sqlite3")):
+            return None
+        
+        if ai_model == "openai":
+            api_key = os.getenv("OPENAI_API_KEY")
+            if api_key:
+                return OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
+        elif ai_model == "gemini":
+            api_key = os.getenv("GEMINI_API_KEY")
+            if api_key:
+                return GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
+        
+        return None
+    
+    def _build_message_history(self, context: Dict) -> List[Dict]:
+        """Build message history for LLM context."""
+        messages = []
+        for msg in context.get("recent_messages", []):
+            messages.append({
+                "role": msg["role"],
+                "content": msg["content"]
+            })
+        return messages[-10:]  # Keep last 10 messages
+    
+    def clear_conversation(self, client_id: str, user_id: str):
+        """Clear conversation history for a user."""
+        self.memory.clear_conversation(client_id, user_id)
