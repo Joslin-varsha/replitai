@@ -367,8 +367,17 @@ class GenericAdapter(EcommerceAdapter):
 def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
     """Factory function to get the right adapter."""
     if platform_type == "shopify":
+        # Extract store name from api_url if not directly provided
+        store_name = credentials.get("store_name")
+        if not store_name and credentials.get("api_url"):
+            # Extract from URL like https://ujz3xw-fj.myshopify.com
+            api_url = credentials.get("api_url")
+            if ".myshopify.com" in api_url:
+                store_name = api_url.split("//")[-1].split(".myshopify.com")[0]
+        
+        print(f"[ADAPTER] Initializing Shopify with store_name={store_name}")
         return ShopifyAdapter(
-            store_name=credentials.get("store_name"),
+            store_name=store_name,
             api_key=credentials.get("api_key"),
             api_secret=credentials.get("api_secret")
         )
