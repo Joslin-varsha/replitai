@@ -54,17 +54,29 @@ class ShopifyAdapter(EcommerceAdapter):
     def get_order(self, order_id: str) -> Optional[Dict]:
         """Get order from Shopify."""
         try:
+            url = f"{self.base_url}/orders/{order_id}.json"
+            print(f"\n[SHOPIFY API] GET {url}")
+            print(f"[SHOPIFY API] Headers: X-Shopify-Access-Token: {self.api_key[:15]}...")
+            
             response = requests.get(
-                f"{self.base_url}/orders/{order_id}.json",
+                url,
                 headers=self.headers,
                 timeout=10
             )
+            
+            print(f"[SHOPIFY API] Status: {response.status_code}")
+            print(f"[SHOPIFY API] Response: {response.text[:500]}\n")
+            
             if response.status_code == 200:
                 order = response.json()["order"]
                 return self._normalize_order(order)
+            else:
+                print(f"[SHOPIFY API ERROR] {response.status_code}: {response.text}")
             return None
         except Exception as e:
-            print(f"Error getting order: {e}")
+            print(f"[SHOPIFY API EXCEPTION] Error getting order: {e}")
+            import traceback
+            traceback.print_exc()
             return None
     
     def search_products(self, query: str, limit: int = 5) -> List[Dict]:
