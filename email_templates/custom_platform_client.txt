@@ -1,0 +1,39 @@
+Subject: WhatsApp AI Chatbot Setup - Custom Platform Integration
+
+Hi [Client Name],
+
+Welcome to our WhatsApp AI Chatbot service! 🎉
+
+Since you're using a custom e-commerce platform, we'll need to integrate with your API.
+
+Please provide:
+1. Your API Base URL: https://___________________________/api
+2. API Key/Authentication Token: ___________________________
+
+📋 Required API Endpoints:
+Your platform needs to support these 6 REST endpoints:
+- GET /orders/{order_id} - Get order details
+- GET /products/search - Search products
+- GET /products/{product_id} - Get product details  
+- GET /orders/{order_id}/tracking - Track shipment
+- POST /orders - Create new order
+- POST /returns - Create return request
+
+I've attached a document "Custom_API_Requirements.pdf" that shows:
+- Exact endpoint specifications
+- Request/response formats
+- Authentication method
+- Sample code examples
+
+📞 Questions?
+If your technical team has questions about the integration, they can:
+- Review the attached API specification document
+- Contact our technical support: [support email]
+- Schedule a quick integration call
+
+Once your API is ready and you share the credentials, we'll have your chatbot live within 24 hours!
+
+Best regards,
+[Your Name]
+
+Attachment: Custom_API_Requirements.pdf (CLIENT_API_TEMPLATE.md)

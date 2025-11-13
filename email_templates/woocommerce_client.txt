@@ -1,0 +1,34 @@
+Subject: WhatsApp AI Chatbot Setup - WooCommerce Store Information Needed
+
+Hi [Client Name],
+
+Welcome to our WhatsApp AI Chatbot service! 🎉
+
+To activate your intelligent chatbot, I need your WooCommerce API credentials.
+
+Please provide:
+1. Your Store URL: https://___________________________
+2. WooCommerce Consumer Key: ck_____________________________
+3. WooCommerce Consumer Secret: cs_____________________________
+
+📋 How to Get Your WooCommerce API Keys:
+1. Go to WooCommerce → Settings → Advanced → REST API
+2. Click "Add key"
+3. Description: "WhatsApp AI Chatbot"
+4. User: Select your admin user
+5. Permissions: Read/Write
+6. Click "Generate API key"
+7. Copy both Consumer Key and Consumer Secret
+
+🔒 Security: Your API credentials are encrypted and stored securely. We only use them to:
+- Search your products
+- Check order status
+- Create orders via WhatsApp
+- Track shipments
+
+Reply with your details and we'll have your chatbot live within 24 hours!
+
+Need help? Just ask!
+
+Best regards,
+[Your Name]

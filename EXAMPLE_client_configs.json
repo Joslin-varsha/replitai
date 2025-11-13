@@ -1,0 +1,60 @@
+{
+  "demo": {
+    "features_enabled": {
+      "function_calling": true,
+      "conversation_memory": true,
+      "sales_agent": false,
+      "support_agent": false
+    },
+    "ecommerce_platform": {
+      "platform_type": "shopify",
+      "credentials": {
+        "api_url": "https://ujz3xw-fj.myshopify.com",
+        "api_key": "shpat_your_actual_token_here",
+        "store_name": "ujz3xw-fj"
+      }
+    },
+    "ai_settings": {
+      "model": "openai",
+      "temperature": 0.7,
+      "max_context_messages": 10
+    }
+  },
+  
+  "awesome-store": {
+    "features_enabled": {
+      "function_calling": true,
+      "conversation_memory": true
+    },
+    "ecommerce_platform": {
+      "platform_type": "woocommerce",
+      "credentials": {
+        "api_url": "https://awesome-store.com",
+        "api_key": "ck_abc123xyz789",
+        "api_secret": "cs_def456uvw123"
+      }
+    },
+    "ai_settings": {
+      "model": "openai",
+      "temperature": 0.7
+    }
+  },
+  
+  "custom-client": {
+    "features_enabled": {
+      "function_calling": true,
+      "conversation_memory": true
+    },
+    "ecommerce_platform": {
+      "platform_type": "custom",
+      "credentials": {
+        "api_url": "https://custom-store.com/api/v1",
+        "api_key": "bearer_token_abc123xyz"
+      }
+    },
+    "ai_settings": {
+      "model": "gemini",
+      "temperature": 0.8
+    }
+  }
+}
