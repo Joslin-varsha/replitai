@@ -2,9 +2,15 @@
 
 ## Overview
 
-A Python-based WhatsApp chatbot automation system that provides AI-powered customer support by crawling client websites and responding to queries with contextual information. The system supports multi-client management (up to 250+ clients), each with their own trained AI agent that can answer questions based on their website content.
+A Python-based agentic AI chatbot system that provides intelligent, conversational customer support. Beyond simple Q&A, the system now features conversation memory, function calling, and e-commerce integration. Supports multi-client management (up to 250+ clients), each with their own trained AI agent that can answer questions AND take actions.
 
-**Core Purpose**: Enable businesses to automate WhatsApp customer support using AI agents trained on their website content, supporting various e-commerce platforms (Shopify, WooCommerce) and general websites.
+**Core Purpose**: Enable businesses to automate WhatsApp customer support with agentic AI that:
+- Remembers conversation context across messages
+- Takes actions (check orders, track shipments, search products)
+- Learns from client websites via RAG
+- Supports Shopify, WooCommerce, and custom e-commerce platforms
+
+**Recent Upgrade (v3.0)**: Evolved from simple Q&A to full agentic capabilities with conversation memory and function calling.
 
 ## User Preferences
 
@@ -13,9 +19,12 @@ Preferred communication style: Simple, everyday language.
 ## System Architecture
 
 ### Application Architecture
-- **Framework**: FastAPI server with webhook endpoints for real-time WhatsApp message handling
+- **Framework**: FastAPI server (v3.0) with conversational endpoints
 - **Deployment Model**: Monolithic application with modular components
-- **Processing Flow**: Webhook → Message Router → Client Lookup → AI Agent → Response
+- **Processing Flow**: 
+  - **Legacy**: /query → RAG Agent → Response
+  - **Agentic**: /chat → ChatController → Memory + Tools + RAG → Response
+- **Single-Agent Design**: One conversational agent per request with tool-calling capabilities (not multi-agent orchestration)
 
 ### AI & Machine Learning Stack
 - **RAG Implementation**: Retrieval Augmented Generation using LangChain framework
@@ -31,10 +40,14 @@ Preferred communication style: Simple, everyday language.
 4. **Vector Indexing**: Automatic embedding generation and storage per client
 
 ### Multi-Client Architecture
-- **Client Isolation**: Separate vector stores per client (stored in `./data/<client_id>/`)
+- **Client Isolation**: Separate vector stores per client (stored in `./data/clients/<client_id>/`)
 - **Client Registry**: JSON-based client database (`./data/clients.json`)
+- **Client Configuration**: Per-client settings in `./data/client_configs.json` with feature toggles
 - **AI Agent Management**: Dynamic agent initialization with per-client model selection
-- **Storage Pattern**: Persistent ChromaDB instances with file-based storage
+- **Storage Pattern**: 
+  - ChromaDB for vector stores (RAG knowledge)
+  - SQLite for conversation memory (`./data/conversations.db`)
+  - JSON for client configs and credentials (MVP - migrate to encrypted secrets for production)
 
 ### Authentication & Security
 - **WhatsApp Verification**: Webhook verification token for Meta Business API
@@ -62,6 +75,12 @@ Preferred communication style: Simple, everyday language.
 - File-based storage chosen over database for simplicity and portability
 - Supports up to 250+ clients without performance degradation
 - Easy backup and migration
+
+**Agentic AI Approach (v3.0)**
+- Single conversational agent with tool-calling capabilities
+- Chosen over multi-agent orchestration for MVP simplicity
+- Function calling integrated into main conversation loop
+- Tool execution logged in conversation memory for debugging
 
 ### Scalability Considerations
 - Configurable page limits per crawl (default: 50 pages)
@@ -97,9 +116,11 @@ Preferred communication style: Simple, everyday language.
 - **python-dotenv**: Environment variable management
 
 ### Data Storage
-- **Vector Store**: ChromaDB (file-based, stored in `./data/`)
+- **Vector Store**: ChromaDB (file-based, stored in `./data/clients/<client_id>/chroma_db/`)
+- **Conversation Memory**: SQLite (`./data/conversations.db`) with tables for conversations, messages, and tool executions
 - **Client Database**: JSON file (`./data/clients.json`)
-- **No traditional database required**: Designed for simplicity and portability
+- **Client Configurations**: JSON file (`./data/client_configs.json`)
+- **Lightweight Design**: SQLite + JSON + ChromaDB, no complex database setup required
 
 ### Configuration Requirements
 Environment variables needed:
@@ -113,4 +134,46 @@ Environment variables needed:
 - Designed for Replit deployment
 - Python 3.x runtime environment
 - No external database server required
-- File system access for ChromaDB persistence
+- File system access for ChromaDB and SQLite persistence
+
+## Recent Changes (November 2025)
+
+### Agentic AI Upgrade (v3.0)
+1. **Conversation Memory** (`conversation_memory.py`)
+   - SQLite-backed chat history per user
+   - Tracks conversations, messages, and tool executions
+   - Configurable context window (default: 10 recent messages)
+
+2. **Client Configuration System** (`client_config.py`)
+   - Per-client feature toggles (function_calling, conversation_memory)
+   - E-commerce platform settings (Shopify, WooCommerce, custom)
+   - AI model settings (temperature, max context)
+
+3. **E-commerce Integration** (`ecommerce_adapter.py`, `ecommerce_tools.py`)
+   - Generic adapter pattern supporting multiple platforms
+   - Shopify, WooCommerce, and custom API support
+   - Tools: order status, shipment tracking, product search, returns
+
+4. **Chat Controller** (`chat_controller.py`)
+   - Single conversational agent orchestrator
+   - Integrates memory, RAG, and function calling
+   - OpenAI tool calling with proper logging
+
+5. **New API Endpoint** (`/chat` in `api.py`)
+   - Agentic conversation endpoint with memory
+   - Returns answer + tools_used + sources
+   - Conversation clearing endpoint
+
+6. **Testing & Setup Scripts**
+   - `test_agentic.py`: Test conversations and tool calling
+   - `setup_config.py`: Configure client features and e-commerce
+
+### API Evolution
+- **v1.0**: Simple /query endpoint (RAG only)
+- **v2.0**: Multi-client support + management tools
+- **v3.0**: Agentic AI with /chat endpoint (memory + function calling)
+
+### Security Note
+- E-commerce credentials currently in `client_configs.json` (MVP)
+- Production deployment should migrate to encrypted secrets
+- Environment variables for API keys (OpenAI, Gemini)
