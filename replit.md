@@ -17,6 +17,7 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
 - **Communication style**: Simple, everyday language
 - **Development environment**: Running locally on PC (D:\replitprojects\jsonchat), **not** on Replit server
 - **Testing**: All tests performed on localhost:5000
+- **Excel format**: Simple Shopify-style one-row-per-variant format (NOT complex attribute calculations)
 
 ## System Architecture
 
@@ -40,6 +41,7 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
 2. **Content Extraction**: BeautifulSoup-based HTML parsing with metadata extraction
 3. **Document Processing**: Title, description, and content aggregation with product information handling
 4. **Vector Indexing**: Automatic embedding generation and storage per client
+5. **Excel Upload**: Simple Shopify-style CSV format (one row per variant)
 
 ### Multi-Client Architecture
 - **Client Isolation**: Separate vector stores per client (stored in `./data/clients/<client_id>/`)
@@ -50,6 +52,12 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
   - ChromaDB for vector stores (RAG knowledge)
   - SQLite for conversation memory (`./data/conversations.db`)
   - JSON for client configs and credentials (MVP - migrate to encrypted secrets for production)
+
+### Data Source Strategies
+- **Shopify**: API-based automatic sync (preferred)
+- **WooCommerce**: API-based automatic sync (preferred)
+- **Custom Platforms**: Simple Excel upload (Shopify CSV style)
+- **Hybrid**: API for products + Excel for FAQs/policies
 
 ### Authentication & Security
 - **WhatsApp Verification**: Webhook verification token for Meta Business API
@@ -72,6 +80,13 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
 - Cost optimization (Gemini as lower-cost alternative)
 - Fallback options for API availability
 - Client-specific model preferences
+
+**Why Simple Excel Format?**
+- Clients understand Shopify-style CSV
+- No complex calculations needed
+- Easy to edit and update
+- One row = one variant with its own price
+- Copy-paste friendly from existing systems
 
 **Client Management Strategy**
 - File-based storage chosen over database for simplicity and portability
@@ -116,6 +131,8 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
 - **Requests**: HTTP client for API calls and web scraping
 - **Pydantic**: Data validation for API models
 - **python-dotenv**: Environment variable management
+- **pandas**: Excel file parsing
+- **openpyxl**: Excel file reading/writing
 
 ### Data Storage
 - **Vector Store**: ChromaDB (file-based, stored in `./data/clients/<client_id>/chroma_db/`)
@@ -139,6 +156,23 @@ Environment variables needed:
 - File system access for ChromaDB and SQLite persistence
 
 ## Recent Changes (November 2025)
+
+### Excel Integration System (v3.1 - Simplified)
+1. **Simple Excel Format** (`excel_parser.py`)
+   - Shopify-style CSV format: one row per variant
+   - Each variant has its own price (no complex calculations)
+   - Columns: Product ID, Title, Variant, Price, Sale Price, etc.
+   - Easy for non-technical clients to understand
+
+2. **Template Generator** (`create_excel_template.py`)
+   - Creates ready-to-use template with examples
+   - Includes Products, Company Info, FAQs, Instructions sheets
+   - Clients can copy-paste from existing systems
+
+3. **Training Integration** (`train_from_excel.py`)
+   - Parses Excel and trains AI automatically
+   - Creates vector database from product catalog
+   - Same RAG system as API-based clients
 
 ### Agentic AI Upgrade (v3.0)
 1. **Conversation Memory** (`conversation_memory.py`)
@@ -174,6 +208,7 @@ Environment variables needed:
 - **v1.0**: Simple /query endpoint (RAG only)
 - **v2.0**: Multi-client support + management tools
 - **v3.0**: Agentic AI with /chat endpoint (memory + function calling)
+- **v3.1**: Simple Excel integration for custom platforms
 
 ### Security Note
 - E-commerce credentials currently in `client_configs.json` (MVP)
