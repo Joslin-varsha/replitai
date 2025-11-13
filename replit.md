@@ -14,7 +14,9 @@ A Python-based agentic AI chatbot system that provides intelligent, conversation
 
 ## User Preferences
 
-Preferred communication style: Simple, everyday language.
+- **Communication style**: Simple, everyday language
+- **Development environment**: Running locally on PC (D:\replitprojects\jsonchat), **not** on Replit server
+- **Testing**: All tests performed on localhost:5000
 
 ## System Architecture
 
