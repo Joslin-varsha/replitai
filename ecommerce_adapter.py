@@ -65,7 +65,9 @@ class ShopifyAdapter(EcommerceAdapter):
             )
             
             print(f"[SHOPIFY API] Status: {response.status_code}")
-            print(f"[SHOPIFY API] Response: {response.text[:500]}\n")
+            print(f"[SHOPIFY API] Full Response:")
+            print(response.text)
+            print()
             
             if response.status_code == 200:
                 order = response.json()["order"]

@@ -42,14 +42,24 @@ class EcommerceTools:
         Returns:
             Dictionary with order details including status, items, and total
         """
+        print(f"\n{'='*70}")
+        print(f"[TOOL CALL] get_order_status(order_id={order_id})")
+        print(f"{'='*70}")
+        
         if not self.adapter:
+            print("[TOOL ERROR] E-commerce adapter not configured")
             return {
                 "success": False,
                 "error": "E-commerce integration not configured for this client"
             }
         
         try:
+            print(f"[TOOL] Calling adapter.get_order() with order_id={order_id}")
             order = self.adapter.get_order(order_id)
+            
+            print(f"[TOOL] Adapter returned: {order}")
+            print(f"{'='*70}\n")
+            
             if order:
                 return {
                     "success": True,
@@ -67,6 +77,9 @@ class EcommerceTools:
                     "error": f"Order {order_id} not found"
                 }
         except Exception as e:
+            print(f"[TOOL EXCEPTION] {str(e)}")
+            import traceback
+            traceback.print_exc()
             return {
                 "success": False,
                 "error": f"Error retrieving order: {str(e)}"
