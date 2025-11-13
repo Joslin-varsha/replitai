@@ -185,6 +185,98 @@ class EcommerceTools:
                 "error": f"Error retrieving product: {str(e)}"
             }
     
+    def create_order(
+        self,
+        customer_name: str,
+        customer_email: str,
+        customer_phone: str,
+        shipping_address: str,
+        shipping_city: str,
+        shipping_zip: str,
+        shipping_country: str,
+        product_id: str,
+        quantity: int = 1
+    ) -> Dict[str, Any]:
+        """
+        Create a new order.
+        
+        Args:
+            customer_name: Customer's full name
+            customer_email: Customer's email address
+            customer_phone: Customer's phone number
+            shipping_address: Street address
+            shipping_city: City
+            shipping_zip: ZIP/Postal code
+            shipping_country: Country
+            product_id: Product ID to order
+            quantity: Quantity to order (default 1)
+        
+        Returns:
+            Dictionary with order creation result and order details
+        """
+        print(f"\n{'='*70}")
+        print(f"[TOOL CALL] create_order")
+        print(f"  Customer: {customer_name} ({customer_email})")
+        print(f"  Product: {product_id} x{quantity}")
+        print(f"  Shipping: {shipping_address}, {shipping_city}, {shipping_zip}, {shipping_country}")
+        print(f"{'='*70}")
+        
+        if not self.adapter:
+            print("[TOOL ERROR] E-commerce adapter not configured")
+            return {
+                "success": False,
+                "error": "E-commerce integration not configured for this client"
+            }
+        
+        try:
+            order_data = {
+                "customer": {
+                    "name": customer_name,
+                    "email": customer_email,
+                    "phone": customer_phone
+                },
+                "shipping_address": {
+                    "address": shipping_address,
+                    "city": shipping_city,
+                    "zip": shipping_zip,
+                    "country": shipping_country
+                },
+                "items": [
+                    {
+                        "product_id": product_id,
+                        "quantity": quantity
+                    }
+                ]
+            }
+            
+            print(f"[TOOL] Calling adapter.create_order()")
+            result = self.adapter.create_order(order_data)
+            
+            print(f"[TOOL] Adapter returned: {result}")
+            print(f"{'='*70}\n")
+            
+            if result and result.get("success"):
+                return {
+                    "success": True,
+                    "order_id": result.get("order_id"),
+                    "order_number": result.get("order_number"),
+                    "total": result.get("total"),
+                    "message": "Order created successfully"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": result.get("error", "Failed to create order")
+                }
+        except Exception as e:
+            print(f"[TOOL EXCEPTION] {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "success": False,
+                "error": f"Error creating order: {str(e)}"
+            }
+    
     def create_return(self, order_id: str, reason: str, items: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Initiate a return for an order.
@@ -296,6 +388,56 @@ class EcommerceTools:
             {
                 "type": "function",
                 "function": {
+                    "name": "create_order",
+                    "description": "Create a new order with customer and shipping details",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "customer_name": {
+                                "type": "string",
+                                "description": "Customer's full name"
+                            },
+                            "customer_email": {
+                                "type": "string",
+                                "description": "Customer's email address"
+                            },
+                            "customer_phone": {
+                                "type": "string",
+                                "description": "Customer's phone number"
+                            },
+                            "shipping_address": {
+                                "type": "string",
+                                "description": "Street address for shipping"
+                            },
+                            "shipping_city": {
+                                "type": "string",
+                                "description": "City for shipping"
+                            },
+                            "shipping_zip": {
+                                "type": "string",
+                                "description": "ZIP or postal code"
+                            },
+                            "shipping_country": {
+                                "type": "string",
+                                "description": "Country for shipping"
+                            },
+                            "product_id": {
+                                "type": "string",
+                                "description": "Product ID to order"
+                            },
+                            "quantity": {
+                                "type": "integer",
+                                "description": "Quantity to order (default 1)",
+                                "default": 1
+                            }
+                        },
+                        "required": ["customer_name", "customer_email", "customer_phone", "shipping_address", "shipping_city", "shipping_zip", "shipping_country", "product_id"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
                     "name": "create_return",
                     "description": "Initiate a return request for an order",
                     "parameters": {
@@ -342,6 +484,8 @@ class EcommerceTools:
             return self.search_products(**arguments)
         elif tool_name == "get_product_details":
             return self.get_product_details(**arguments)
+        elif tool_name == "create_order":
+            return self.create_order(**arguments)
         elif tool_name == "create_return":
             return self.create_return(**arguments)
         else:

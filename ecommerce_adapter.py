@@ -32,6 +32,11 @@ class EcommerceAdapter(ABC):
         pass
     
     @abstractmethod
+    def create_order(self, order_data: Dict) -> Dict:
+        """Create a new order."""
+        pass
+    
+    @abstractmethod
     def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
         """Initiate a return."""
         pass
@@ -124,6 +129,66 @@ class ShopifyAdapter(EcommerceAdapter):
                 "tracking_url": order["fulfillments"][0].get("tracking_url")
             }
         return None
+    
+    def create_order(self, order_data: Dict) -> Dict:
+        """Create order in Shopify."""
+        try:
+            # Build Shopify draft order format
+            shopify_order = {
+                "draft_order": {
+                    "customer": {
+                        "first_name": order_data["customer"]["name"].split()[0],
+                        "last_name": " ".join(order_data["customer"]["name"].split()[1:]) if len(order_data["customer"]["name"].split()) > 1 else "",
+                        "email": order_data["customer"]["email"],
+                        "phone": order_data["customer"]["phone"]
+                    },
+                    "shipping_address": {
+                        "address1": order_data["shipping_address"]["address"],
+                        "city": order_data["shipping_address"]["city"],
+                        "zip": order_data["shipping_address"]["zip"],
+                        "country": order_data["shipping_address"]["country"]
+                    },
+                    "line_items": [
+                        {
+                            "variant_id": item["product_id"],
+                            "quantity": item["quantity"]
+                        }
+                        for item in order_data["items"]
+                    ]
+                }
+            }
+            
+            print(f"\n[SHOPIFY API] POST {self.base_url}/draft_orders.json")
+            response = requests.post(
+                f"{self.base_url}/draft_orders.json",
+                headers=self.headers,
+                json=shopify_order,
+                timeout=10
+            )
+            
+            print(f"[SHOPIFY API] Status: {response.status_code}")
+            print(f"[SHOPIFY API] Response: {response.text[:500]}\n")
+            
+            if response.status_code in [200, 201]:
+                draft_order = response.json()["draft_order"]
+                return {
+                    "success": True,
+                    "order_id": str(draft_order["id"]),
+                    "order_number": draft_order.get("name"),
+                    "total": draft_order.get("total_price"),
+                    "message": "Draft order created successfully"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": f"Failed to create order: {response.text}"
+                }
+        except Exception as e:
+            print(f"[SHOPIFY API ERROR] {str(e)}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
     
     def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
         """Create return in Shopify (simplified)."""
@@ -237,6 +302,58 @@ class WooCommerceAdapter(EcommerceAdapter):
             }
         return None
     
+    def create_order(self, order_data: Dict) -> Dict:
+        """Create order in WooCommerce."""
+        try:
+            wc_order = {
+                "billing": {
+                    "first_name": order_data["customer"]["name"].split()[0],
+                    "last_name": " ".join(order_data["customer"]["name"].split()[1:]) if len(order_data["customer"]["name"].split()) > 1 else "",
+                    "email": order_data["customer"]["email"],
+                    "phone": order_data["customer"]["phone"]
+                },
+                "shipping": {
+                    "address_1": order_data["shipping_address"]["address"],
+                    "city": order_data["shipping_address"]["city"],
+                    "postcode": order_data["shipping_address"]["zip"],
+                    "country": order_data["shipping_address"]["country"]
+                },
+                "line_items": [
+                    {
+                        "product_id": int(item["product_id"]),
+                        "quantity": item["quantity"]
+                    }
+                    for item in order_data["items"]
+                ]
+            }
+            
+            response = requests.post(
+                f"{self.api_url}/orders",
+                auth=(self.consumer_key, self.consumer_secret),
+                json=wc_order,
+                timeout=10
+            )
+            
+            if response.status_code in [200, 201]:
+                order = response.json()
+                return {
+                    "success": True,
+                    "order_id": str(order["id"]),
+                    "order_number": order.get("number"),
+                    "total": order.get("total"),
+                    "message": "Order created successfully"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": f"Failed to create order: {response.text}"
+                }
+        except Exception as e:
+            return {
+                "success": False,
+                "error": str(e)
+            }
+    
     def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
         """Create return in WooCommerce."""
         return {
@@ -346,6 +463,35 @@ class GenericAdapter(EcommerceAdapter):
         except Exception as e:
             print(f"Error tracking shipment: {e}")
             return None
+    
+    def create_order(self, order_data: Dict) -> Dict:
+        """Create order via custom API."""
+        try:
+            response = requests.post(
+                f"{self.api_url}/orders",
+                headers=self.headers,
+                json=order_data,
+                timeout=10
+            )
+            if response.status_code in [200, 201]:
+                result = response.json()
+                return {
+                    "success": True,
+                    "order_id": result.get("id"),
+                    "order_number": result.get("order_number"),
+                    "total": result.get("total"),
+                    "message": "Order created successfully"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": f"Failed to create order: {response.text}"
+                }
+        except Exception as e:
+            return {
+                "success": False,
+                "error": str(e)
+            }
     
     def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
         """Create return via custom API."""
