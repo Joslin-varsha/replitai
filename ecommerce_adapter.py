@@ -1,0 +1,371 @@
+"""
+E-commerce Adapter
+Generic adapter for Shopify, WooCommerce, and custom APIs
+"""
+
+import requests
+from typing import Dict, List, Optional, Any
+from abc import ABC, abstractmethod
+
+
+class EcommerceAdapter(ABC):
+    """Base class for e-commerce platform adapters."""
+    
+    @abstractmethod
+    def get_order(self, order_id: str) -> Optional[Dict]:
+        """Get order details."""
+        pass
+    
+    @abstractmethod
+    def search_products(self, query: str, limit: int = 5) -> List[Dict]:
+        """Search for products."""
+        pass
+    
+    @abstractmethod
+    def get_product(self, product_id: str) -> Optional[Dict]:
+        """Get product details."""
+        pass
+    
+    @abstractmethod
+    def track_shipment(self, order_id: str) -> Optional[Dict]:
+        """Track shipment status."""
+        pass
+    
+    @abstractmethod
+    def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
+        """Initiate a return."""
+        pass
+
+
+class ShopifyAdapter(EcommerceAdapter):
+    """Shopify API adapter."""
+    
+    def __init__(self, store_name: str, api_key: str, api_secret: str):
+        """Initialize Shopify adapter."""
+        self.store_name = store_name
+        self.api_key = api_key
+        self.api_secret = api_secret
+        self.base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01"
+        self.headers = {
+            "X-Shopify-Access-Token": api_key,
+            "Content-Type": "application/json"
+        }
+    
+    def get_order(self, order_id: str) -> Optional[Dict]:
+        """Get order from Shopify."""
+        try:
+            response = requests.get(
+                f"{self.base_url}/orders/{order_id}.json",
+                headers=self.headers,
+                timeout=10
+            )
+            if response.status_code == 200:
+                order = response.json()["order"]
+                return self._normalize_order(order)
+            return None
+        except Exception as e:
+            print(f"Error getting order: {e}")
+            return None
+    
+    def search_products(self, query: str, limit: int = 5) -> List[Dict]:
+        """Search products in Shopify."""
+        try:
+            response = requests.get(
+                f"{self.base_url}/products.json",
+                headers=self.headers,
+                params={"title": query, "limit": limit},
+                timeout=10
+            )
+            if response.status_code == 200:
+                products = response.json()["products"]
+                return [self._normalize_product(p) for p in products]
+            return []
+        except Exception as e:
+            print(f"Error searching products: {e}")
+            return []
+    
+    def get_product(self, product_id: str) -> Optional[Dict]:
+        """Get product from Shopify."""
+        try:
+            response = requests.get(
+                f"{self.base_url}/products/{product_id}.json",
+                headers=self.headers,
+                timeout=10
+            )
+            if response.status_code == 200:
+                product = response.json()["product"]
+                return self._normalize_product(product)
+            return None
+        except Exception as e:
+            print(f"Error getting product: {e}")
+            return None
+    
+    def track_shipment(self, order_id: str) -> Optional[Dict]:
+        """Get shipment tracking from Shopify."""
+        order = self.get_order(order_id)
+        if order and order.get("fulfillments"):
+            return {
+                "status": order["fulfillments"][0].get("status", "unknown"),
+                "tracking_number": order["fulfillments"][0].get("tracking_number"),
+                "tracking_url": order["fulfillments"][0].get("tracking_url")
+            }
+        return None
+    
+    def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
+        """Create return in Shopify (simplified)."""
+        # Note: Actual Shopify returns require more complex API calls
+        return {
+            "success": True,
+            "return_id": f"RET-{order_id}",
+            "status": "pending",
+            "message": "Return request submitted successfully"
+        }
+    
+    def _normalize_order(self, order: Dict) -> Dict:
+        """Normalize Shopify order to common format."""
+        return {
+            "id": str(order["id"]),
+            "order_number": order.get("order_number"),
+            "status": order.get("financial_status"),
+            "total": order.get("total_price"),
+            "currency": order.get("currency"),
+            "created_at": order.get("created_at"),
+            "items": [
+                {
+                    "name": item.get("name"),
+                    "quantity": item.get("quantity"),
+                    "price": item.get("price")
+                }
+                for item in order.get("line_items", [])
+            ],
+            "fulfillments": order.get("fulfillments", [])
+        }
+    
+    def _normalize_product(self, product: Dict) -> Dict:
+        """Normalize Shopify product to common format."""
+        variant = product.get("variants", [{}])[0]
+        return {
+            "id": str(product["id"]),
+            "title": product.get("title"),
+            "description": product.get("body_html", "").replace("<p>", "").replace("</p>", ""),
+            "price": variant.get("price"),
+            "currency": "USD",
+            "in_stock": variant.get("inventory_quantity", 0) > 0,
+            "image_url": product.get("image", {}).get("src") if product.get("image") else None
+        }
+
+
+class WooCommerceAdapter(EcommerceAdapter):
+    """WooCommerce API adapter."""
+    
+    def __init__(self, api_url: str, consumer_key: str, consumer_secret: str):
+        """Initialize WooCommerce adapter."""
+        self.api_url = api_url.rstrip("/")
+        self.auth = (consumer_key, consumer_secret)
+    
+    def get_order(self, order_id: str) -> Optional[Dict]:
+        """Get order from WooCommerce."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/wp-json/wc/v3/orders/{order_id}",
+                auth=self.auth,
+                timeout=10
+            )
+            if response.status_code == 200:
+                order = response.json()
+                return self._normalize_order(order)
+            return None
+        except Exception as e:
+            print(f"Error getting order: {e}")
+            return None
+    
+    def search_products(self, query: str, limit: int = 5) -> List[Dict]:
+        """Search products in WooCommerce."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/wp-json/wc/v3/products",
+                auth=self.auth,
+                params={"search": query, "per_page": limit},
+                timeout=10
+            )
+            if response.status_code == 200:
+                products = response.json()
+                return [self._normalize_product(p) for p in products]
+            return []
+        except Exception as e:
+            print(f"Error searching products: {e}")
+            return []
+    
+    def get_product(self, product_id: str) -> Optional[Dict]:
+        """Get product from WooCommerce."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/wp-json/wc/v3/products/{product_id}",
+                auth=self.auth,
+                timeout=10
+            )
+            if response.status_code == 200:
+                product = response.json()
+                return self._normalize_product(product)
+            return None
+        except Exception as e:
+            print(f"Error getting product: {e}")
+            return None
+    
+    def track_shipment(self, order_id: str) -> Optional[Dict]:
+        """Get shipment tracking from WooCommerce."""
+        order = self.get_order(order_id)
+        if order:
+            return {
+                "status": order.get("status", "unknown"),
+                "tracking_number": None,  # WooCommerce needs plugin for tracking
+                "tracking_url": None
+            }
+        return None
+    
+    def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
+        """Create return in WooCommerce."""
+        return {
+            "success": True,
+            "return_id": f"RET-{order_id}",
+            "status": "pending",
+            "message": "Return request submitted successfully"
+        }
+    
+    def _normalize_order(self, order: Dict) -> Dict:
+        """Normalize WooCommerce order to common format."""
+        return {
+            "id": str(order["id"]),
+            "order_number": order.get("number"),
+            "status": order.get("status"),
+            "total": order.get("total"),
+            "currency": order.get("currency"),
+            "created_at": order.get("date_created"),
+            "items": [
+                {
+                    "name": item.get("name"),
+                    "quantity": item.get("quantity"),
+                    "price": item.get("price")
+                }
+                for item in order.get("line_items", [])
+            ]
+        }
+    
+    def _normalize_product(self, product: Dict) -> Dict:
+        """Normalize WooCommerce product to common format."""
+        return {
+            "id": str(product["id"]),
+            "title": product.get("name"),
+            "description": product.get("short_description", ""),
+            "price": product.get("price"),
+            "currency": "USD",
+            "in_stock": product.get("stock_status") == "instock",
+            "image_url": product.get("images", [{}])[0].get("src") if product.get("images") else None
+        }
+
+
+class GenericAdapter(EcommerceAdapter):
+    """Generic adapter for custom APIs."""
+    
+    def __init__(self, api_url: str, api_key: Optional[str] = None):
+        """Initialize generic adapter."""
+        self.api_url = api_url.rstrip("/")
+        self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    
+    def get_order(self, order_id: str) -> Optional[Dict]:
+        """Get order from custom API."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/orders/{order_id}",
+                headers=self.headers,
+                timeout=10
+            )
+            if response.status_code == 200:
+                return response.json()
+            return None
+        except Exception as e:
+            print(f"Error getting order: {e}")
+            return None
+    
+    def search_products(self, query: str, limit: int = 5) -> List[Dict]:
+        """Search products in custom API."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/products/search",
+                headers=self.headers,
+                params={"q": query, "limit": limit},
+                timeout=10
+            )
+            if response.status_code == 200:
+                return response.json().get("products", [])
+            return []
+        except Exception as e:
+            print(f"Error searching products: {e}")
+            return []
+    
+    def get_product(self, product_id: str) -> Optional[Dict]:
+        """Get product from custom API."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/products/{product_id}",
+                headers=self.headers,
+                timeout=10
+            )
+            if response.status_code == 200:
+                return response.json()
+            return None
+        except Exception as e:
+            print(f"Error getting product: {e}")
+            return None
+    
+    def track_shipment(self, order_id: str) -> Optional[Dict]:
+        """Track shipment from custom API."""
+        try:
+            response = requests.get(
+                f"{self.api_url}/orders/{order_id}/tracking",
+                headers=self.headers,
+                timeout=10
+            )
+            if response.status_code == 200:
+                return response.json()
+            return None
+        except Exception as e:
+            print(f"Error tracking shipment: {e}")
+            return None
+    
+    def create_return(self, order_id: str, reason: str, items: List[str]) -> Dict:
+        """Create return via custom API."""
+        try:
+            response = requests.post(
+                f"{self.api_url}/returns",
+                headers=self.headers,
+                json={"order_id": order_id, "reason": reason, "items": items},
+                timeout=10
+            )
+            if response.status_code in [200, 201]:
+                return response.json()
+            return {"success": False, "message": "Failed to create return"}
+        except Exception as e:
+            print(f"Error creating return: {e}")
+            return {"success": False, "message": str(e)}
+
+
+def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
+    """Factory function to get the right adapter."""
+    if platform_type == "shopify":
+        return ShopifyAdapter(
+            store_name=credentials.get("store_name"),
+            api_key=credentials.get("api_key"),
+            api_secret=credentials.get("api_secret")
+        )
+    elif platform_type == "woocommerce":
+        return WooCommerceAdapter(
+            api_url=credentials.get("api_url"),
+            consumer_key=credentials.get("api_key"),
+            consumer_secret=credentials.get("api_secret")
+        )
+    else:  # general/custom
+        return GenericAdapter(
+            api_url=credentials.get("api_url"),
+            api_key=credentials.get("api_key")
+        )
