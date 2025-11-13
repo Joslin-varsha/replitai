@@ -154,6 +154,9 @@ class ChatController:
         # Get available tools
         tool_definitions = tools.get_available_tools()
         
+        # Bind tools to LLM
+        llm_with_tools = llm.bind_tools(tool_definitions)
+        
         # System message
         system_message = {
             "role": "system",
@@ -180,7 +183,7 @@ Always be helpful, professional, and friendly. If you need to look up informatio
             elif msg["role"] == "assistant":
                 lc_messages.append(AIMessage(content=msg["content"]))
         
-        response = llm.invoke(lc_messages)
+        response = llm_with_tools.invoke(lc_messages)
         
         # Check if tools were called
         tools_used = []
@@ -207,7 +210,7 @@ Always be helpful, professional, and friendly. If you need to look up informatio
             lc_messages.append(AIMessage(content=response.content))
             lc_messages.append(HumanMessage(content=tool_message))
             
-            final_response = llm.invoke(lc_messages)
+            final_response = llm_with_tools.invoke(lc_messages)
             final_answer = final_response.content
         
         return {
