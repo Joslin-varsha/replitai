@@ -166,6 +166,57 @@ class ConversationMemory:
         conn.commit()
         conn.close()
     
+    def store_pending_products(
+        self,
+        conversation_id: int,
+        products: List[Dict[str, Any]]
+    ):
+        """Store pending product selections for user to choose from."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "UPDATE conversations SET last_intent = ? WHERE id = ?",
+            (json.dumps({"type": "pending_product_selection", "products": products}), conversation_id)
+        )
+        
+        conn.commit()
+        conn.close()
+    
+    def get_pending_products(self, conversation_id: int) -> Optional[List[Dict[str, Any]]]:
+        """Get pending product selections if any."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "SELECT last_intent FROM conversations WHERE id = ?",
+            (conversation_id,)
+        )
+        result = cursor.fetchone()
+        conn.close()
+        
+        if result and result[0]:
+            try:
+                intent_data = json.loads(result[0])
+                if intent_data.get("type") == "pending_product_selection":
+                    return intent_data.get("products", [])
+            except:
+                pass
+        return None
+    
+    def clear_pending_products(self, conversation_id: int):
+        """Clear pending product selections."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "UPDATE conversations SET last_intent = NULL WHERE id = ?",
+            (conversation_id,)
+        )
+        
+        conn.commit()
+        conn.close()
+    
     def log_tool_execution(
         self,
         conversation_id: int,

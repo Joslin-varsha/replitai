@@ -47,6 +47,15 @@ class ChatController:
             context = self.memory.get_user_context(client_id, user_id)
             conversation_id = context["conversation_id"]
             
+            # Check if user is selecting from pending products
+            pending_products = self.memory.get_pending_products(conversation_id)
+            if pending_products:
+                selection_result = self._handle_product_selection(
+                    conversation_id, message, pending_products
+                )
+                if selection_result:
+                    return selection_result
+            
             # Save user message
             self.memory.add_message(conversation_id, "user", message)
             
@@ -314,6 +323,98 @@ Always be helpful, professional, patient, and conversational."""
                 "content": msg["content"]
             })
         return messages[-10:]  # Keep last 10 messages
+    
+    def _handle_product_selection(
+        self,
+        conversation_id: int,
+        message: str,
+        pending_products: List[Dict]
+    ) -> Optional[Dict[str, Any]]:
+        """Handle user selecting from multiple product options."""
+        message_lower = message.strip().lower()
+        
+        # Check if message is a number
+        try:
+            selection_num = int(message_lower)
+            if 1 <= selection_num <= len(pending_products):
+                selected_product = pending_products[selection_num - 1]
+                
+                # Clear pending products
+                self.memory.clear_pending_products(conversation_id)
+                
+                # Save selection message
+                self.memory.add_message(conversation_id, "user", message)
+                
+                # Create confirmation response
+                response_text = f"Great choice! You selected:\n\n"
+                response_text += f"📦 {selected_product['title']}"
+                if selected_product.get('variant'):
+                    response_text += f" - {selected_product['variant']}"
+                response_text += f"\n💰 ${selected_product['price']}"
+                if selected_product.get('description'):
+                    response_text += f"\n\n{selected_product['description']}"
+                response_text += f"\n\nWould you like to order this?"
+                
+                # Save assistant response
+                self.memory.add_message(
+                    conversation_id,
+                    "assistant",
+                    response_text,
+                    metadata={"selected_product": selected_product}
+                )
+                
+                return {
+                    "success": True,
+                    "answer": response_text,
+                    "tools_used": [],
+                    "sources": [],
+                    "conversation_id": conversation_id,
+                    "selected_product": selected_product
+                }
+        except ValueError:
+            pass
+        
+        # Check if message matches product title
+        for idx, product in enumerate(pending_products):
+            if message_lower in product['title'].lower():
+                self.memory.clear_pending_products(conversation_id)
+                self.memory.add_message(conversation_id, "user", message)
+                
+                response_text = f"Great choice! You selected:\n\n"
+                response_text += f"📦 {product['title']}"
+                if product.get('variant'):
+                    response_text += f" - {product['variant']}"
+                response_text += f"\n💰 ${product['price']}"
+                response_text += f"\n\nWould you like to order this?"
+                
+                self.memory.add_message(
+                    conversation_id,
+                    "assistant",
+                    response_text,
+                    metadata={"selected_product": product}
+                )
+                
+                return {
+                    "success": True,
+                    "answer": response_text,
+                    "tools_used": [],
+                    "sources": [],
+                    "conversation_id": conversation_id,
+                    "selected_product": product
+                }
+        
+        # If no match, ask for clarification
+        response_text = "I didn't quite catch that. Please reply with the number (1, 2, 3, etc.) of the product you'd like."
+        self.memory.add_message(conversation_id, "user", message)
+        self.memory.add_message(conversation_id, "assistant", response_text)
+        
+        return {
+            "success": True,
+            "answer": response_text,
+            "tools_used": [],
+            "sources": [],
+            "conversation_id": conversation_id
+        }
     
     def clear_conversation(self, client_id: str, user_id: str):
         """Clear conversation history for a user."""
