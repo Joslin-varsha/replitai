@@ -125,7 +125,7 @@ class ChatController:
         
         # Get OpenAI function calling (Gemini also supports it)
         if ai_model == "openai":
-            response = self._call_openai_with_tools(messages, tools, temperature)
+            response = self._call_openai_with_tools(messages, tools, temperature, conversation_id)
         else:
             response = self._call_gemini_with_tools(messages, tools, temperature)
         
@@ -145,7 +145,8 @@ class ChatController:
         self,
         messages: List[Dict],
         tools: EcommerceTools,
-        temperature: float
+        temperature: float,
+        conversation_id: Optional[int] = None
     ) -> Dict[str, Any]:
         """Call OpenAI with function calling."""
         from langchain_openai import ChatOpenAI
@@ -174,6 +175,35 @@ class ChatController:
 3. Check order status and tracking information
 4. Search for products and provide details
 5. Process returns and handle customer issues
+
+IMPORTANT - MULTIPLE PRODUCT RESULTS:
+When search_products returns MULTIPLE products (2 or more):
+1. Format them as a numbered list with emojis for better readability
+2. Show: number, title, variant (if any), price, and brief description
+3. Ask customer to choose by replying with the number
+4. CRITICAL: After formatting the list, YOU MUST call the special function to store these products for selection
+
+Example:
+search_products returns 3 Batman shirts
+
+You respond:
+"I found 3 Batman Blue T-Shirts for you:
+
+1️⃣ Batman Classic Blue T-Shirt - $29.99
+   Sizes available: S, M, L, XL
+   Classic Batman logo design
+
+2️⃣ Batman Logo Blue T-Shirt - $34.99
+   Sizes available: M, L, XL
+   Large bat symbol on chest
+
+3️⃣ Batman Graphic Blue Premium - $39.99
+   Sizes available: L, XL, XXL
+   Premium quality with detailed graphics
+
+Reply with the number (1, 2, or 3) to choose!"
+
+Then store products for selection (the system will handle the customer's number choice).
 
 IMPORTANT - ORDER COLLECTION GUIDELINES:
 When a customer wants to place an order:
@@ -221,12 +251,22 @@ Always be helpful, professional, patient, and conversational."""
         
         if hasattr(response, 'tool_calls') and response.tool_calls:
             # Execute tools
+            multiple_products_found = False
+            products_to_store = []
+            
             for tool_call in response.tool_calls:
                 tool_name = tool_call["name"]
                 arguments = tool_call["args"]
                 
                 # Execute tool
                 result = tools.execute_tool(tool_name, arguments)
+                
+                # Check if search_products returned multiple results
+                if tool_name == "search_products" and result.get("success"):
+                    products = result.get("products", [])
+                    if len(products) > 1:
+                        multiple_products_found = True
+                        products_to_store = products
                 
                 tools_used.append({
                     "name": tool_name,
@@ -235,13 +275,32 @@ Always be helpful, professional, patient, and conversational."""
                     "success": result.get("success", False)
                 })
             
-            # Make second call with tool results
+            # Make second call with tool results and formatting instructions
             tool_message = f"\n\nTool results: {json.dumps(tools_used, indent=2)}"
+            
+            if multiple_products_found:
+                tool_message += f"\n\n[SYSTEM NOTE: {len(products_to_store)} products found. Format as numbered list and ask customer to choose by number.]"
+            
             lc_messages.append(AIMessage(content=response.content))
             lc_messages.append(HumanMessage(content=tool_message))
             
             final_response = llm_with_tools.invoke(lc_messages)
             final_answer = final_response.content
+            
+            # Store products after AI has formatted the response
+            if multiple_products_found and conversation_id:
+                # Extract essential product info for storage
+                stored_products = []
+                for product in products_to_store:
+                    stored_products.append({
+                        "id": product.get("id"),
+                        "title": product.get("title"),
+                        "variant": product.get("variant", "Default"),
+                        "price": product.get("price"),
+                        "description": product.get("description", ""),
+                        "sku": product.get("sku", "")
+                    })
+                self.memory.store_pending_products(conversation_id, stored_products)
         
         return {
             "answer": final_answer,
