@@ -180,8 +180,9 @@ IMPORTANT - MULTIPLE PRODUCT RESULTS:
 When search_products returns MULTIPLE products (2 or more):
 1. Format them as a numbered list with emojis for better readability
 2. Show: number, title, variant (if any), price, and brief description
-3. Ask customer to choose by replying with the number
-4. The system will automatically store these options and handle the selection
+3. Ask customer to choose - they can select ONE or MULTIPLE products
+4. Tell them they can type "2,3" to select multiple items
+5. The system will automatically store these options and handle the selection
 
 Example when search_products returns 3 Batman shirts:
 
@@ -199,7 +200,7 @@ Example when search_products returns 3 Batman shirts:
    Sizes available: L, XL, XXL
    Premium quality with detailed graphics
 
-Reply with the number (1, 2, or 3) to choose!"
+Reply with number(s) to choose (e.g., '2' for one, or '2,3' for multiple)!"
 
 For a SINGLE product result:
 Simply show the product details and ask if they want to order it. No numbered list needed.
@@ -393,7 +394,70 @@ Always be helpful, professional, patient, and conversational."""
         """Handle user selecting from multiple product options."""
         message_lower = message.strip().lower()
         
-        # Check if message is a number
+        # Check if message contains comma-separated numbers (multi-selection)
+        if ',' in message_lower:
+            try:
+                # Parse comma-separated numbers
+                selections = [int(num.strip()) for num in message_lower.split(',')]
+                selected_products = []
+                
+                # Validate all selections
+                for sel_num in selections:
+                    if 1 <= sel_num <= len(pending_products):
+                        selected_products.append(pending_products[sel_num - 1])
+                    else:
+                        # Invalid selection found
+                        response_text = f"Invalid selection: {sel_num}. Please choose numbers between 1 and {len(pending_products)}."
+                        self.memory.add_message(conversation_id, "user", message)
+                        self.memory.add_message(conversation_id, "assistant", response_text)
+                        return {
+                            "success": True,
+                            "answer": response_text,
+                            "tools_used": [],
+                            "sources": [],
+                            "conversation_id": conversation_id
+                        }
+                
+                if selected_products:
+                    # Clear pending products
+                    self.memory.clear_pending_products(conversation_id)
+                    
+                    # Save selection message
+                    self.memory.add_message(conversation_id, "user", message)
+                    
+                    # Create confirmation response for multiple products
+                    response_text = f"Great! You selected {len(selected_products)} products:\n\n"
+                    total_price = 0
+                    for idx, product in enumerate(selected_products, 1):
+                        response_text += f"{idx}. ✅ {product['title']}"
+                        if product.get('variant'):
+                            response_text += f" - {product['variant']}"
+                        response_text += f" - ${product['price']}\n"
+                        total_price += float(product['price'])
+                    
+                    response_text += f"\n💰 Total: ${total_price:.2f}"
+                    response_text += f"\n\nWould you like to order all of these?"
+                    
+                    # Save assistant response
+                    self.memory.add_message(
+                        conversation_id,
+                        "assistant",
+                        response_text,
+                        metadata={"selected_products": selected_products, "multi_selection": True}
+                    )
+                    
+                    return {
+                        "success": True,
+                        "answer": response_text,
+                        "tools_used": [],
+                        "sources": [],
+                        "conversation_id": conversation_id,
+                        "selected_products": selected_products
+                    }
+            except ValueError:
+                pass
+        
+        # Check if message is a single number
         try:
             selection_num = int(message_lower)
             if 1 <= selection_num <= len(pending_products):
