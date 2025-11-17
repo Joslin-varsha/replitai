@@ -289,3 +289,58 @@ class ConversationMemory:
         
         conn.commit()
         conn.close()
+    
+    def store_order_cart(self, conversation_id: int, cart_items: List[Dict]):
+        """Store order cart with multiple products."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "UPDATE conversations SET last_intent = ? WHERE id = ?",
+            (json.dumps({"cart": cart_items, "cart_state": "collecting"}), conversation_id)
+        )
+        
+        conn.commit()
+        conn.close()
+    
+    def get_order_cart(self, conversation_id: int) -> Optional[Dict]:
+        """Get current order cart."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "SELECT last_intent FROM conversations WHERE id = ?",
+            (conversation_id,)
+        )
+        result = cursor.fetchone()
+        conn.close()
+        
+        if result and result[0]:
+            try:
+                intent_data = json.loads(result[0])
+                if isinstance(intent_data, dict) and "cart" in intent_data:
+                    return intent_data
+            except:
+                pass
+        return None
+    
+    def update_cart_item(self, conversation_id: int, item_index: int, updates: Dict):
+        """Update details for a specific cart item."""
+        cart_data = self.get_order_cart(conversation_id)
+        if cart_data and "cart" in cart_data:
+            if 0 <= item_index < len(cart_data["cart"]):
+                cart_data["cart"][item_index].update(updates)
+                self.store_order_cart(conversation_id, cart_data["cart"])
+    
+    def clear_cart(self, conversation_id: int):
+        """Clear order cart."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            "UPDATE conversations SET last_intent = NULL WHERE id = ?",
+            (conversation_id,)
+        )
+        
+        conn.commit()
+        conn.close()

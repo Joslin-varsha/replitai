@@ -157,24 +157,40 @@ Environment variables needed:
 
 ## Recent Changes (November 2025)
 
-### Multi-Product Selection System (v3.2 - November 2025)
-1. **Conversational Product Selection** (`chat_controller.py`, `conversation_memory.py`)
-   - Handles multiple search results with numbered list presentation
-   - Stores product options in conversation memory for user selection
-   - Supports numeric selection (customer types "1", "2", "3") and text-based selection
-   - Automatically clears selections after choice is confirmed
-   - Seamless flow: search → list → choose → confirm → order
+### Multi-Item Selection & Ordering System (v3.3 - November 2025)
+1. **Multi-Product Selection** (`chat_controller.py`, `conversation_memory.py`)
+   - Customers can select multiple products at once using comma-separated numbers ("2,3")
+   - Displays numbered list with emojis (1️⃣ 2️⃣ 3️⃣) for easy selection
+   - Calculates and shows total price for all selected products
+   - Supports both single ("2") and multi ("2,3" or "1,2,3") selection
+   - Validates selections and provides helpful error messages
 
-2. **Selection Handler** (`_handle_product_selection` in `chat_controller.py`)
-   - Detects when customer is choosing from pending products
-   - Validates numeric input (1-10) and text matching
-   - Provides helpful error messages for invalid selections
-   - Confirms selection before proceeding to order collection
+2. **Multi-Item Order Creation** (`ecommerce_tools.py`)
+   - New `create_multi_item_order` tool for orders with multiple line items
+   - Creates single order containing all selected products
+   - Supports variants (size, color) and quantities per product
+   - Validates items array before submitting to platform
+   - Works with Shopify, WooCommerce APIs (single order with multiple items)
 
-3. **Smart Result Detection**
+3. **Cart Management** (`conversation_memory.py`)
+   - `store_order_cart()` - Stores multiple products during order collection
+   - `get_order_cart()` - Retrieves current cart state
+   - `update_cart_item()` - Updates variant/quantity for specific items
+   - `clear_cart()` - Clears cart after order completion
+   - Uses conversation memory (last_intent field) for temporary storage
+
+4. **Conversational Order Flow**
+   - Collects variants/sizes for each selected product individually
+   - Collects shipping address once for all products (assumes same destination)
+   - Shows order summary with all items before confirmation
+   - AI automatically uses create_multi_item_order for multi-product orders
+   - Backward compatible: single selection still uses create_order
+
+5. **Smart Selection Detection**
    - Single product (1 result): Shows details, asks if customer wants to order
-   - Multiple products (2+ results): Formats as numbered list, stores for selection
-   - Controller-side automatic interception (no manual tool calls required)
+   - Multiple products (2+ results): Formats as numbered list with multi-select option
+   - Controller-side automatic interception and total calculation
+   - Text-based selection also supported ("batman logo")
 
 ### Excel Integration System (v3.1 - Simplified)
 1. **Simple Excel Format** (`excel_parser.py`)

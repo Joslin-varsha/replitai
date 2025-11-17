@@ -277,6 +277,121 @@ class EcommerceTools:
                 "error": f"Error creating order: {str(e)}"
             }
     
+    def create_multi_item_order(
+        self,
+        customer_name: str,
+        customer_email: str,
+        customer_phone: str,
+        shipping_address: str,
+        shipping_city: str,
+        shipping_zip: str,
+        shipping_country: str,
+        items: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """
+        Create an order with multiple line items.
+        
+        Args:
+            customer_name: Customer's full name
+            customer_email: Customer's email address
+            customer_phone: Customer's phone number
+            shipping_address: Street address
+            shipping_city: City
+            shipping_zip: ZIP/Postal code
+            shipping_country: Country
+            items: List of items with product_id, quantity, variant (optional)
+        
+        Returns:
+            Dictionary with order creation result and order details
+        """
+        print(f"\n{'='*70}")
+        print(f"[TOOL CALL] create_multi_item_order")
+        print(f"  Customer: {customer_name} ({customer_email})")
+        print(f"  Items: {len(items)} products")
+        for idx, item in enumerate(items, 1):
+            print(f"    {idx}. Product {item.get('product_id')} x{item.get('quantity', 1)}")
+            if item.get('variant'):
+                print(f"       Variant: {item['variant']}")
+        print(f"  Shipping: {shipping_address}, {shipping_city}, {shipping_zip}, {shipping_country}")
+        print(f"{'='*70}")
+        
+        # Validate items array
+        if not items or len(items) == 0:
+            print("[TOOL ERROR] No items provided")
+            return {
+                "success": False,
+                "error": "No items provided for order"
+            }
+        
+        # Validate each item has required fields
+        for idx, item in enumerate(items):
+            if not item.get("product_id"):
+                print(f"[TOOL ERROR] Item {idx + 1} missing product_id")
+                return {
+                    "success": False,
+                    "error": f"Item {idx + 1} is missing required field: product_id"
+                }
+            if "quantity" in item and (not isinstance(item["quantity"], int) or item["quantity"] < 1):
+                print(f"[TOOL ERROR] Item {idx + 1} has invalid quantity")
+                return {
+                    "success": False,
+                    "error": f"Item {idx + 1} has invalid quantity (must be positive integer)"
+                }
+            # Set default quantity if not provided
+            if "quantity" not in item:
+                item["quantity"] = 1
+        
+        if not self.adapter:
+            print("[TOOL ERROR] E-commerce adapter not configured")
+            return {
+                "success": False,
+                "error": "E-commerce integration not configured for this client"
+            }
+        
+        try:
+            order_data = {
+                "customer": {
+                    "name": customer_name,
+                    "email": customer_email,
+                    "phone": customer_phone
+                },
+                "shipping_address": {
+                    "address": shipping_address,
+                    "city": shipping_city,
+                    "zip": shipping_zip,
+                    "country": shipping_country
+                },
+                "items": items
+            }
+            
+            print(f"[TOOL] Calling adapter.create_order() with {len(items)} items")
+            result = self.adapter.create_order(order_data)
+            
+            print(f"[TOOL] Adapter returned: {result}")
+            print(f"{'='*70}\n")
+            
+            if result and result.get("success"):
+                return {
+                    "success": True,
+                    "order_id": result.get("order_id"),
+                    "order_number": result.get("order_number"),
+                    "total": result.get("total"),
+                    "message": f"Order created successfully with {len(items)} items"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": result.get("error", "Failed to create order")
+                }
+        except Exception as e:
+            print(f"[TOOL EXCEPTION] {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "success": False,
+                "error": f"Error creating order: {str(e)}"
+            }
+    
     def create_return(self, order_id: str, reason: str, items: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Initiate a return for an order.
@@ -438,6 +553,70 @@ class EcommerceTools:
             {
                 "type": "function",
                 "function": {
+                    "name": "create_multi_item_order",
+                    "description": "Create an order with multiple products (line items) in a single order",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "customer_name": {
+                                "type": "string",
+                                "description": "Customer's full name"
+                            },
+                            "customer_email": {
+                                "type": "string",
+                                "description": "Customer's email address"
+                            },
+                            "customer_phone": {
+                                "type": "string",
+                                "description": "Customer's phone number"
+                            },
+                            "shipping_address": {
+                                "type": "string",
+                                "description": "Street address for shipping"
+                            },
+                            "shipping_city": {
+                                "type": "string",
+                                "description": "City for shipping"
+                            },
+                            "shipping_zip": {
+                                "type": "string",
+                                "description": "ZIP or postal code"
+                            },
+                            "shipping_country": {
+                                "type": "string",
+                                "description": "Country for shipping"
+                            },
+                            "items": {
+                                "type": "array",
+                                "description": "List of items to order",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "product_id": {
+                                            "type": "string",
+                                            "description": "Product ID"
+                                        },
+                                        "quantity": {
+                                            "type": "integer",
+                                            "description": "Quantity to order",
+                                            "default": 1
+                                        },
+                                        "variant": {
+                                            "type": "string",
+                                            "description": "Product variant (e.g., size, color)"
+                                        }
+                                    },
+                                    "required": ["product_id"]
+                                }
+                            }
+                        },
+                        "required": ["customer_name", "customer_email", "customer_phone", "shipping_address", "shipping_city", "shipping_zip", "shipping_country", "items"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
                     "name": "create_return",
                     "description": "Initiate a return request for an order",
                     "parameters": {
@@ -486,6 +665,8 @@ class EcommerceTools:
             return self.get_product_details(**arguments)
         elif tool_name == "create_order":
             return self.create_order(**arguments)
+        elif tool_name == "create_multi_item_order":
+            return self.create_multi_item_order(**arguments)
         elif tool_name == "create_return":
             return self.create_return(**arguments)
         else:
