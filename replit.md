@@ -157,6 +157,25 @@ Environment variables needed:
 
 ## Recent Changes (November 2025)
 
+### Multi-Product Selection System (v3.2 - November 2025)
+1. **Conversational Product Selection** (`chat_controller.py`, `conversation_memory.py`)
+   - Handles multiple search results with numbered list presentation
+   - Stores product options in conversation memory for user selection
+   - Supports numeric selection (customer types "1", "2", "3") and text-based selection
+   - Automatically clears selections after choice is confirmed
+   - Seamless flow: search → list → choose → confirm → order
+
+2. **Selection Handler** (`_handle_product_selection` in `chat_controller.py`)
+   - Detects when customer is choosing from pending products
+   - Validates numeric input (1-10) and text matching
+   - Provides helpful error messages for invalid selections
+   - Confirms selection before proceeding to order collection
+
+3. **Smart Result Detection**
+   - Single product (1 result): Shows details, asks if customer wants to order
+   - Multiple products (2+ results): Formats as numbered list, stores for selection
+   - Controller-side automatic interception (no manual tool calls required)
+
 ### Excel Integration System (v3.1 - Simplified)
 1. **Simple Excel Format** (`excel_parser.py`)
    - Shopify-style CSV format: one row per variant
