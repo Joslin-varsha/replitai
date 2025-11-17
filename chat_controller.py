@@ -181,12 +181,10 @@ When search_products returns MULTIPLE products (2 or more):
 1. Format them as a numbered list with emojis for better readability
 2. Show: number, title, variant (if any), price, and brief description
 3. Ask customer to choose by replying with the number
-4. CRITICAL: After formatting the list, YOU MUST call the special function to store these products for selection
+4. The system will automatically store these options and handle the selection
 
-Example:
-search_products returns 3 Batman shirts
+Example when search_products returns 3 Batman shirts:
 
-You respond:
 "I found 3 Batman Blue T-Shirts for you:
 
 1️⃣ Batman Classic Blue T-Shirt - $29.99
@@ -203,7 +201,8 @@ You respond:
 
 Reply with the number (1, 2, or 3) to choose!"
 
-Then store products for selection (the system will handle the customer's number choice).
+For a SINGLE product result:
+Simply show the product details and ask if they want to order it. No numbered list needed.
 
 IMPORTANT - ORDER COLLECTION GUIDELINES:
 When a customer wants to place an order:
@@ -261,11 +260,11 @@ Always be helpful, professional, patient, and conversational."""
                 # Execute tool
                 result = tools.execute_tool(tool_name, arguments)
                 
-                # Check if search_products returned multiple results
+                # Check if search_products returned results
                 if tool_name == "search_products" and result.get("success"):
                     products = result.get("products", [])
-                    if len(products) > 1:
-                        multiple_products_found = True
+                    if len(products) >= 1:
+                        multiple_products_found = len(products) > 1
                         products_to_store = products
                 
                 tools_used.append({
@@ -278,8 +277,10 @@ Always be helpful, professional, patient, and conversational."""
             # Make second call with tool results and formatting instructions
             tool_message = f"\n\nTool results: {json.dumps(tools_used, indent=2)}"
             
-            if multiple_products_found:
+            if len(products_to_store) > 1:
                 tool_message += f"\n\n[SYSTEM NOTE: {len(products_to_store)} products found. Format as numbered list and ask customer to choose by number.]"
+            elif len(products_to_store) == 1:
+                tool_message += f"\n\n[SYSTEM NOTE: 1 product found. Show details and ask if customer wants to order it.]"
             
             lc_messages.append(AIMessage(content=response.content))
             lc_messages.append(HumanMessage(content=tool_message))
@@ -287,8 +288,8 @@ Always be helpful, professional, patient, and conversational."""
             final_response = llm_with_tools.invoke(lc_messages)
             final_answer = final_response.content
             
-            # Store products after AI has formatted the response
-            if multiple_products_found and conversation_id:
+            # Store products after AI has formatted the response (only if multiple)
+            if len(products_to_store) > 1 and conversation_id:
                 # Extract essential product info for storage
                 stored_products = []
                 for product in products_to_store:
