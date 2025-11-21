@@ -96,21 +96,23 @@ try {
     
     // Get sync stats
     $logs = $db->query("SELECT * FROM meta_sync_logs ORDER BY created_at DESC LIMIT 1");
-    if ($logs) {
+    if ($logs && !isset($logs[0]['error'])) {
         $log = $logs[0];
         echo "\n=== SYNC REPORT ===\n";
         echo "Status: {$log['status']}\n";
         echo "Products Synced: {$log['products_synced']}\n";
         echo "Products Updated: {$log['products_updated']}\n";
         echo "Products Failed: {$log['products_failed']}\n";
-        if ($log['error_message']) {
+        if (!empty($log['error_message'])) {
             echo "Error: {$log['error_message']}\n";
         }
     }
     
     // Get product count
     $count_result = $db->queryOne("SELECT COUNT(*) as total FROM meta_products");
-    echo "\nTotal products in database: {$count_result['total']}\n";
+    if ($count_result && !isset($count_result['error'])) {
+        echo "\nTotal products in database: {$count_result['total']}\n";
+    }
     
     $db->close();
     

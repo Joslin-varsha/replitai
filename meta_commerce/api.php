@@ -74,16 +74,16 @@ try {
             $filters['max_price'] = (float)$_GET['max_price'];
         }
         if (isset($_GET['category'])) {
-            $filters['category'] = $_GET['category'];
+            $filters['category'] = isset($_GET['category']) ? $_GET['category'] : '';
         }
         if (isset($_GET['variant'])) {
-            $filters['variant_value'] = $_GET['variant'];
+            $filters['variant_value'] = isset($_GET['variant']) ? $_GET['variant'] : '';
         }
         
         if (!empty($filters)) {
-            $result = $search->searchWithFilters($query, $filters, $limit);
+            $result = $search->searchWithFilters($query, $filters, (int)$limit);
         } else {
-            $result = $search->search($query, $limit);
+            $result = $search->search($query, (int)$limit);
         }
         
         echo json_encode($result);

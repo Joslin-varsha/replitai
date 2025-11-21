@@ -1,7 +1,7 @@
 <?php
 /**
  * Database Connection Handler
- * PostgreSQL connection using PDO
+ * MySQL connection using PDO
  * 
  * Usage:
  * $db = new DatabaseConnection($host, $database, $user, $password);
@@ -14,25 +14,28 @@ class DatabaseConnection {
     private $database;
     private $user;
     private $password;
+    private $port;
     
-    public function __construct($host, $database, $user, $password) {
+    public function __construct($host, $database, $user, $password, $port = 3306) {
         $this->host = $host;
         $this->database = $database;
         $this->user = $user;
         $this->password = $password;
+        $this->port = $port;
         
         $this->connect();
     }
     
     /**
-     * Connect to database
+     * Connect to database (MySQL)
      */
     private function connect() {
         try {
-            $dsn = "pgsql:host={$this->host};dbname={$this->database}";
+            $dsn = "mysql:host={$this->host};port={$this->port};dbname={$this->database};charset=utf8mb4";
             $this->pdo = new PDO($dsn, $this->user, $this->password, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4"
             ]);
         } catch (Exception $e) {
             die("Database connection failed: " . $e->getMessage());
