@@ -533,6 +533,13 @@ def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
             consumer_key=credentials.get("api_key"),
             consumer_secret=credentials.get("api_secret")
         )
+    elif platform_type == "meta":
+        # Import here to avoid circular dependency
+        from meta_ecommerce_adapter import MetaAdapter
+        db_host = credentials.get("db_host", "localhost")
+        db_port = int(credentials.get("db_port", 8001))
+        print(f"[ADAPTER] Initializing Meta Commerce with {db_host}:{db_port}")
+        return MetaAdapter(db_host=db_host, db_port=db_port)
     else:  # general/custom
         return GenericAdapter(
             api_url=credentials.get("api_url"),
