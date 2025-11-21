@@ -155,6 +155,48 @@ Environment variables needed:
 - No external database server required
 - File system access for ChromaDB and SQLite persistence
 
+## Meta Commerce Integration (v4.0 - November 2025)
+
+### Multi-Channel Product Sync System
+1. **Meta Catalog API Integration** (`meta_commerce/MetaCommerceAPI.php`)
+   - Fetches products and catalogs from Meta API
+   - Handles pagination and cursor-based navigation
+   - Supports product attributes and metadata
+
+2. **Product Database** (`meta_commerce/db_schema.sql`)
+   - PostgreSQL schema with 8 optimized tables
+   - Supports basic and advanced product configurations
+   - Full-text search indexing
+   - Variant and category management
+
+3. **Product Sync Manager** (`meta_commerce/ProductSync.php`)
+   - Syncs products from Meta API to PostgreSQL
+   - Handles basic attributes (name, price, description)
+   - Supports advanced configs (variants, categories, custom attributes)
+   - Automatic search cache generation
+   - Detailed sync logging and statistics
+
+4. **AI-Powered Search** (`meta_commerce/ProductSearch.php`)
+   - Full-text search in PostgreSQL
+   - AI-enhanced semantic search (OpenAI/Gemini ready)
+   - Relevance ranking and scoring
+   - Advanced filtering (price, category, variants)
+   - Search caching for performance
+
+5. **REST API** (`meta_commerce/api.php`)
+   - `/search?q=...` - Product search
+   - `/product/{id}` - Product details
+   - `/catalog/products` - List all products
+   - `/sync/stats` - Sync statistics
+
+6. **Sync Script** (`meta_commerce/sync.php`)
+   - Command-line product synchronization
+   - Environment variable or CLI argument configuration
+   - Real-time sync logging
+   - Error handling and reporting
+
+---
+
 ## Recent Changes (November 2025)
 
 ### Multi-Item Selection & Ordering System (v3.3 - November 2025)
