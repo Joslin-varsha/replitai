@@ -321,7 +321,30 @@ if (php_sapi_name() === 'cli') {
     
     $action = $_GET['action'] ?? '';
     
-    if ($action === 'search') {
+    if ($action === 'sync') {
+        // Sync products from Meta API
+        $token = getenv('META_ACCESS_TOKEN');
+        $catalog = getenv('META_CATALOG_ID');
+        
+        if (!$token || !$catalog) {
+            echo json_encode(['success' => false, 'error' => 'META_ACCESS_TOKEN or META_CATALOG_ID not set']);
+        } else {
+            // Capture output
+            ob_start();
+            syncAllProducts($conn);
+            $sync_output = ob_get_clean();
+            
+            $count_result = dbQuery($conn, "SELECT COUNT(*) as total FROM meta_products");
+            $count = dbFetchOne($count_result);
+            
+            echo json_encode([
+                'success' => true,
+                'message' => 'Sync completed',
+                'log' => $sync_output,
+                'total_products' => $count['total'] ?? 0
+            ]);
+        }
+    } elseif ($action === 'search') {
         $query = $_GET['q'] ?? '';
         $limit = (int)($_GET['limit'] ?? 10);
         
@@ -349,7 +372,7 @@ if (php_sapi_name() === 'cli') {
             'total_products' => $count['total'] ?? 0
         ]);
     } else {
-        echo json_encode(['success' => false, 'error' => 'Action not found. Use: search, product, status']);
+        echo json_encode(['success' => false, 'error' => 'Action not found. Use: sync, search, product, status']);
     }
     
     $conn->close();
