@@ -1,50 +1,62 @@
-# 4 Ecommerce Search Types Integration Guide
+# 4 Ecommerce Platforms - Trained Data Search (RAG)
 
 ## System Architecture
 
-Your AI chatbot now supports **4 ecommerce search types**:
+All 4 ecommerce platforms use **trained data search (RAG semantic search)**:
 
 ```
 User Query
     ↓
 Chat Controller
     ↓
-   Route by platform_type
-    ↙  ↓    ↓    ↘
-Shopify  WooCommerce  Custom/Excel  Meta
-  ↓         ↓           ↓           ↓
-ShopifyAdapter  WooCommerceAdapter  GenericAdapter  MetaAdapter
-  ↓         ↓           ↓           ↓
-API Call   API Call    RAG Search   MySQL Search
+Load RAG Agent from ChromaDB Vector Store
+    ↓
+Semantic Search in Trained Data
+    ↓
+AI Answer
 ```
 
 ---
 
-## 1. Shopify Search
+## Training Workflow - All Platforms Use Same Flow
 
-### Configuration
+### 1. Shopify Training
+
+```bash
+# Fetch products from Shopify → Train to vector store
+python train_from_shopify.py client_id store_name api_key
+
+# Example:
+python train_from_shopify.py acme_corp mystore shpua_...
+```
+
+**Config:**
 ```json
 {
   "platform_type": "shopify",
   "ecommerce_config": {
     "store_name": "mystore",
-    "api_key": "shpua_...",
-    "api_secret": "..."
+    "api_key": "shpua_..."
   }
 }
 ```
 
-### Search Flow
-1. User: "Do you have Batman shirts?"
-2. Controller → `ShopifyAdapter.search_products("Batman shirts")`
-3. Shopify API → Returns matching products
-4. AI formats results and shows to customer
+**Search Flow:**
+User → RAG Query → Semantic search in Shopify products → Answer
 
 ---
 
-## 2. WooCommerce Search
+### 2. WooCommerce Training
 
-### Configuration
+```bash
+# Fetch products from WooCommerce → Train to vector store
+python train_from_woocommerce.py client_id api_url key secret
+
+# Example:
+python train_from_woocommerce.py acme_corp https://mystore.com ck_... cs_...
+```
+
+**Config:**
 ```json
 {
   "platform_type": "woocommerce",
@@ -56,63 +68,19 @@ API Call   API Call    RAG Search   MySQL Search
 }
 ```
 
-### Search Flow
-1. User: "Show me T-shirts"
-2. Controller → `WooCommerceAdapter.search_products("T-shirts")`
-3. WooCommerce API → Returns matching products
-4. AI formats results
-
 ---
 
-## 3. Custom/Excel Search (RAG)
+### 3. Meta Commerce Training
 
-### Configuration
-```json
-{
-  "platform_type": "general",
-  "ecommerce_config": {
-    "api_url": null,
-    "api_key": null
-  }
-}
-```
-
-### Setup Flow
-1. **Upload Excel**: Place CSV file in `./data/clients/{client_id}/products.xlsx`
-2. **Train AI**: `python train_from_excel.py client_id`
-3. **RAG Search**: Semantic search using ChromaDB vectors
-4. Stores knowledge in `./data/clients/{client_id}/chroma_db`
-
-### Search Flow
-1. User: "What products do you have?"
-2. Controller → Loads RAG agent from vector store
-3. Semantic search → Finds relevant documents
-4. AI answers based on trained knowledge
-
----
-
-## 4. Meta Commerce Search
-
-### Setup Steps
-
-#### Step 1: Sync Products from Meta API
 ```bash
-# Set environment variables
-export DB_HOST=localhost
-export DB_USER=root
-export DB_PASSWORD=password
-export DB_NAME=meta_commerce
-export META_ACCESS_TOKEN=your_token
-export META_CATALOG_ID=your_catalog_id
-
-# Option A: CLI sync
-php meta_commerce/meta.php sync
-
-# Option B: Browser sync
+# 1. Sync from Meta API
 curl "http://localhost:8001/meta.php?action=sync"
+
+# 2. Train to vector store
+python train_from_meta.py client_id http://localhost:8001/meta.php
 ```
 
-#### Step 2: Configure Client for Meta
+**Config:**
 ```json
 {
   "platform_type": "meta",
@@ -123,188 +91,44 @@ curl "http://localhost:8001/meta.php?action=sync"
 }
 ```
 
-#### Step 3: Train AI from Meta (Optional)
+---
+
+### 4. Custom/Excel Training
+
 ```bash
-python train_from_meta.py client_id http://localhost:8001/meta.php
+# Place Excel at: ./data/clients/{client_id}/products.xlsx
+# Train to vector store
+python train_from_excel.py client_id
 ```
 
-### Search Flow
-1. User: "Do you have Batman products?"
-2. Controller → `MetaAdapter.search_products("Batman")`
-3. Meta MySQL API → Direct database search
-4. Returns products with variants
-5. AI shows results to customer
-
-### Product Details with Variants
-```bash
-curl "http://localhost:8001/meta.php?action=product&id=1"
-```
-
-Returns:
+**Config:**
 ```json
 {
-  "success": true,
-  "product": {
-    "id": 1,
-    "name": "T-Shirt",
-    "price": 29.99,
-    "description": "Premium T-Shirt"
-  },
-  "variants": [
-    {
-      "variant_sku": "shirt-sm-red",
-      "variant_type": "Size",
-      "variant_value": "Small",
-      "price": 29.99,
-      "quantity_in_stock": 50
-    },
-    {
-      "variant_sku": "shirt-md-red",
-      "variant_type": "Size",
-      "variant_value": "Medium",
-      "price": 29.99,
-      "quantity_in_stock": 100
-    }
-  ],
-  "variants_count": 2
+  "platform_type": "general",
+  "ecommerce_config": {}
 }
 ```
 
 ---
 
-## Routing Logic in Chat Controller
+## Training Commands Summary
 
-The adapter selection happens in `ecommerce_tools.py`:
-
-```python
-# Get platform type from client config
-config = ClientConfig().get_config(client_id)
-platform_type = config.get("platform_type", "general")
-
-# Route to correct adapter
-adapter = get_adapter(platform_type, config.get("ecommerce_config", {}))
-
-# Platform-specific behavior:
-# - "shopify" → Direct API search
-# - "woocommerce" → Direct API search
-# - "meta" → MySQL database search
-# - "general" → RAG semantic search (if trained)
-```
+| Platform | Command |
+|----------|---------|
+| **Shopify** | `python train_from_shopify.py client_id store_name api_key` |
+| **WooCommerce** | `python train_from_woocommerce.py client_id api_url key secret` |
+| **Meta** | `python train_from_meta.py client_id http://localhost:8001/meta.php` |
+| **Excel** | `python train_from_excel.py client_id` |
 
 ---
 
-## Setup Checklist
+## All Use RAG Semantic Search
 
-### All 4 Platforms
-- [ ] Client configuration created (`client_configs.json`)
-- [ ] Platform type specified in config
-
-### Shopify
-- [ ] Store name, API key, API secret configured
-- [ ] Shopify API access token valid
-
-### WooCommerce
-- [ ] Store URL, consumer key, consumer secret configured
-- [ ] WooCommerce REST API enabled
-
-### Custom/Excel
-- [ ] Excel file placed at `./data/clients/{client_id}/products.xlsx`
-- [ ] Ran `python train_from_excel.py client_id`
-- [ ] ChromaDB vector store created
-
-### Meta
-- [ ] MySQL database setup with schema
-- [ ] Products synced from Meta API
-- [ ] Optionally trained with `python train_from_meta.py client_id`
-
----
-
-## Quick Start Examples
-
-### Example 1: Shopify Client
-```bash
-# Config
-python setup_config.py shopify_client shopify \
-  --store mystore \
-  --api_key shpua_... \
-  --api_secret ...
-
-# Ready to go!
-```
-
-### Example 2: Meta Client
-```bash
-# Sync products
-curl "http://localhost:8001/meta.php?action=sync"
-
-# Configure
-python setup_config.py meta_client meta \
-  --db_host localhost \
-  --db_port 8001
-
-# Optionally train AI
-python train_from_meta.py meta_client
-
-# Ready to go!
-```
-
-### Example 3: Custom Excel Client
-```bash
-# 1. Create Excel file: data/clients/custom_client/products.xlsx
-# 2. Train
-python train_from_excel.py custom_client
-
-# 3. Configure
-python setup_config.py custom_client general
-
-# Ready to go!
-```
-
----
-
-## Testing Search
-
-```bash
-# Test Shopify search
-curl -X POST http://localhost:5000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "client_id": "shopify_client",
-    "user_id": "test_user",
-    "message": "Do you have Batman shirts?"
-  }'
-
-# Test Meta search
-curl -X POST http://localhost:5000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "client_id": "meta_client",
-    "user_id": "test_user",
-    "message": "What products do you have?"
-  }'
-
-# Test Excel/RAG search
-curl -X POST http://localhost:5000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "client_id": "custom_client",
-    "user_id": "test_user",
-    "message": "Tell me about your products"
-  }'
-```
-
----
-
-## Performance Notes
-
-- **Shopify/WooCommerce**: Direct API calls, real-time data
-- **Meta**: Direct MySQL search, very fast (<1s)
-- **Custom/Excel**: RAG search, semantic accuracy
-
-Choose based on your needs:
-- Real-time inventory sync? → Shopify/WooCommerce
-- Large product catalog? → Meta Commerce
-- FAQ/custom knowledge? → Custom/Excel (RAG)
+✅ Better relevance (understands context, synonyms)
+✅ Same method across all platforms
+✅ Works with natural language questions
+✅ Supports OpenAI and Gemini models
+✅ Stores in: `./data/clients/{client_id}/chroma_db`
 
 ---
 
