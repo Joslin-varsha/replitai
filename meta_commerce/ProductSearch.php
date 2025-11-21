@@ -1,41 +1,41 @@
 <?php
 /**
- * Product Search with AI Integration
- * Searches products using full-text search and AI
- * 
- * Usage:
- * $search = new ProductSearch($db);
- * $results = $search->search('batman shirts', 10);
+ * Product Search - MySQLi Version
+ * Searches products using full-text search
  */
 
 class ProductSearch {
     private $db;
-    private $ai_client; // Optional: for semantic search
     
-    public function __construct($db, $ai_client = null) {
+    public function __construct($db) {
         $this->db = $db;
-        $this->ai_client = $ai_client;
     }
     
-    /**
-     * Search products by query
-     * Uses full-text search + AI matching
-     */
     public function search($query, $limit = 10) {
         try {
-            // Method 1: Full-text search
-            $results = $this->fullTextSearch($query, $limit);
+            $query = $this->db->escape($query);
             
-            // Method 2: AI-enhanced search (if AI client available)
-            if ($this->ai_client && empty($results)) {
-                $results = $this->aiSearch($query, $limit);
+            $sql = "SELECT p.id, p.meta_product_id, p.name, p.description, p.price, p.image_url, p.status
+                    FROM meta_products p
+                    WHERE p.status = 'active'
+                    AND (p.name LIKE '%{$query}%' OR p.description LIKE '%{$query}%')
+                    ORDER BY p.name
+                    LIMIT {$limit}";
+            
+            $result = $this->db->query($sql);
+            $products = [];
+            
+            if ($result) {
+                while ($row = $result->fetch_assoc()) {
+                    $products[] = $row;
+                }
             }
             
             return [
                 'success' => true,
                 'query' => $query,
-                'results' => $results,
-                'count' => count($results)
+                'results' => $products,
+                'count' => count($products)
             ];
             
         } catch (Exception $e) {
@@ -46,220 +46,46 @@ class ProductSearch {
         }
     }
     
-    /**
-     * Full-text search in product cache (MySQL)
-     */
-    private function fullTextSearch($query, $limit) {
-        $sql = "
-            SELECT DISTINCT
-                p.id,
-                p.meta_product_id,
-                p.name,
-                p.description,
-                p.price,
-                p.currency,
-                p.image_url,
-                p.status,
-                pc.search_text,
-                pc.keywords,
-                MATCH(pc.search_text, pc.keywords) AGAINST(? IN BOOLEAN MODE) as relevance
-            FROM meta_products p
-            JOIN meta_product_search_cache pc ON p.id = pc.product_id
-            WHERE p.status = 'active'
-            AND (
-                MATCH(pc.search_text, pc.keywords) AGAINST(? IN BOOLEAN MODE)
-                OR p.name LIKE ?
-                OR p.description LIKE ?
-            )
-            ORDER BY relevance DESC, p.name
-            LIMIT ?
-        ";
-        
-        $like_query = '%' . $query . '%';
-        
-        $results = $this->db->query($sql, [
-            $query,
-            $query,
-            $like_query,
-            $like_query,
-            $limit
-        ]);
-        
-        return $results ?: [];
-    }
-    
-    /**
-     * AI-enhanced search using OpenAI/Gemini
-     * Generates embeddings for semantic search
-     */
-    private function aiSearch($query, $limit) {
+    public function getProduct($product_id) {
         try {
-            // Get AI embedding for query
-            $query_embedding = $this->ai_client->generateEmbedding($query);
+            $product_id = (int)$product_id;
             
-            if (!$query_embedding) {
-                return [];
-            }
+            $sql = "SELECT * FROM meta_products WHERE id = {$product_id} LIMIT 1";
+            $result = $this->db->query($sql);
             
-            // Find similar products using AI
-            $sql = "
-                SELECT
-                    p.id,
-                    p.meta_product_id,
-                    p.name,
-                    p.description,
-                    p.price,
-                    p.currency,
-                    p.image_url,
-                    p.status
-                FROM meta_products p
-                WHERE p.status = 'active'
-                ORDER BY p.name
-                LIMIT ?
-            ";
-            
-            $results = $this->db->query($sql, [$limit]);
-            
-            // Score results based on similarity
-            return $this->rankByRelevance($results, $query);
-            
-        } catch (Exception $e) {
-            return [];
-        }
-    }
-    
-    /**
-     * Rank search results by relevance
-     */
-    private function rankByRelevance($products, $query) {
-        $query_words = array_filter(explode(' ', strtolower($query)));
-        
-        foreach ($products as &$product) {
-            $score = 0;
-            $product_text = strtolower($product['name'] . ' ' . $product['description']);
-            
-            foreach ($query_words as $word) {
-                if (strpos($product_text, $word) !== false) {
-                    $score += 10;
-                }
-            }
-            
-            // Boost exact matches
-            if (strtolower($product['name']) === strtolower($query)) {
-                $score += 50;
-            }
-            
-            $product['relevance_score'] = $score;
-        }
-        
-        // Sort by relevance
-        usort($products, fn($a, $b) => $b['relevance_score'] <=> $a['relevance_score']);
-        
-        return $products;
-    }
-    
-    /**
-     * Get product with all details
-     */
-    public function getProductDetails($product_id) {
-        try {
-            // Get main product
-            $product = $this->db->queryOne(
-                "SELECT * FROM meta_products WHERE id = ?",
-                [$product_id]
-            );
-            
-            if (!$product) {
+            if (!$result || $result->num_rows === 0) {
                 return ['success' => false, 'error' => 'Product not found'];
             }
             
-            // Get attributes
-            $attributes = $this->db->query(
-                "SELECT * FROM meta_product_attributes WHERE product_id = ? ORDER BY attribute_type",
-                [$product_id]
-            );
+            $product = $result->fetch_assoc();
             
             // Get variants
-            $variants = $this->db->query(
-                "SELECT * FROM meta_product_variants WHERE product_id = ?",
-                [$product_id]
-            );
+            $variants_sql = "SELECT * FROM meta_product_variants WHERE product_id = {$product_id}";
+            $variants_result = $this->db->query($variants_sql);
+            $variants = [];
             
-            // Get categories
-            $categories = $this->db->query(
-                "SELECT * FROM meta_product_categories WHERE product_id = ?",
-                [$product_id]
-            );
+            if ($variants_result) {
+                while ($row = $variants_result->fetch_assoc()) {
+                    $variants[] = $row;
+                }
+            }
             
-            // Get configuration
-            $config = $this->db->query(
-                "SELECT * FROM meta_product_config WHERE product_id = ?",
-                [$product_id]
-            );
+            // Get attributes
+            $attributes_sql = "SELECT * FROM meta_product_attributes WHERE product_id = {$product_id}";
+            $attributes_result = $this->db->query($attributes_sql);
+            $attributes = [];
+            
+            if ($attributes_result) {
+                while ($row = $attributes_result->fetch_assoc()) {
+                    $attributes[] = $row;
+                }
+            }
             
             return [
                 'success' => true,
                 'product' => $product,
-                'attributes' => $attributes ?: [],
-                'variants' => $variants ?: [],
-                'categories' => $categories ?: [],
-                'config' => $config ?: []
-            ];
-            
-        } catch (Exception $e) {
-            return ['success' => false, 'error' => $e->getMessage()];
-        }
-    }
-    
-    /**
-     * Search with filters (Basic + Advanced)
-     */
-    public function searchWithFilters($query, $filters = [], $limit = 10) {
-        try {
-            $sql = "
-                SELECT DISTINCT
-                    p.*
-                FROM meta_products p
-                LEFT JOIN meta_product_variants v ON p.id = v.product_id
-                LEFT JOIN meta_product_categories c ON p.id = c.product_id
-                WHERE p.status = 'active'
-                AND p.name LIKE ?
-            ";
-            
-            $params = ['%' . $query . '%'];
-            
-            // Apply price filter
-            if (isset($filters['min_price'])) {
-                $sql .= " AND p.price >= ?";
-                $params[] = $filters['min_price'];
-            }
-            
-            if (isset($filters['max_price'])) {
-                $sql .= " AND p.price <= ?";
-                $params[] = $filters['max_price'];
-            }
-            
-            // Apply category filter
-            if (isset($filters['category'])) {
-                $sql .= " AND c.category_name = ?";
-                $params[] = $filters['category'];
-            }
-            
-            // Apply variant filter (Advanced)
-            if (isset($filters['variant_value'])) {
-                $sql .= " AND v.variant_value = ?";
-                $params[] = $filters['variant_value'];
-            }
-            
-            $sql .= " ORDER BY p.name LIMIT ?";
-            $params[] = (int)$limit;
-            
-            $results = $this->db->query($sql, $params);
-            
-            return [
-                'success' => true,
-                'results' => $results ?: [],
-                'count' => count($results ?: [])
+                'variants' => $variants,
+                'attributes' => $attributes
             ];
             
         } catch (Exception $e) {

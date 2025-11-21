@@ -1,121 +1,76 @@
 <?php
 /**
- * Meta Commerce Product Sync Script
- * Syncs all products from Meta API to local MySQL database
+ * Meta Commerce Sync Script - MySQLi Version
+ * Syncs products from Meta API to MySQL
  * 
- * Usage:
- * php sync.php --access-token=YOUR_TOKEN --catalog-id=YOUR_CATALOG_ID
- * 
- * Or configure environment variables:
- * META_ACCESS_TOKEN=your_token
- * META_CATALOG_ID=your_catalog_id
- * DB_HOST=localhost
- * DB_NAME=meta_commerce
- * DB_USER=root
- * DB_PASSWORD=password
+ * Usage: php sync.php
+ * Environment variables:
+ * - DB_HOST, DB_USER, DB_PASSWORD, DB_NAME
+ * - META_ACCESS_TOKEN, META_CATALOG_ID
  */
 
-// Load configuration from environment
+// Configuration
 $config = [
-    'meta_access_token' => getenv('META_ACCESS_TOKEN'),
-    'meta_catalog_id' => getenv('META_CATALOG_ID'),
     'db_host' => getenv('DB_HOST') ?: 'localhost',
-    'db_port' => getenv('DB_PORT') ?: 3306,
-    'db_name' => getenv('DB_NAME') ?: 'meta_commerce',
     'db_user' => getenv('DB_USER') ?: 'root',
-    'db_password' => getenv('DB_PASSWORD') ?: ''
+    'db_password' => getenv('DB_PASSWORD') ?: '',
+    'db_name' => getenv('DB_NAME') ?: 'meta_commerce',
+    'meta_token' => getenv('META_ACCESS_TOKEN'),
+    'meta_catalog' => getenv('META_CATALOG_ID')
 ];
 
-// Parse command line arguments
-$options = getopt('', ['access-token:', 'catalog-id:', 'host:', 'port:', 'database:', 'user:', 'password:']);
-
-if (isset($options['access-token'])) {
-    $config['meta_access_token'] = $options['access-token'];
-}
-if (isset($options['catalog-id'])) {
-    $config['meta_catalog_id'] = $options['catalog-id'];
-}
-if (isset($options['host'])) {
-    $config['db_host'] = $options['host'];
-}
-if (isset($options['port'])) {
-    $config['db_port'] = $options['port'];
-}
-if (isset($options['database'])) {
-    $config['db_name'] = $options['database'];
-}
-if (isset($options['user'])) {
-    $config['db_user'] = $options['user'];
-}
-if (isset($options['password'])) {
-    $config['db_password'] = $options['password'];
-}
-
-// Validate configuration
-if (!$config['meta_access_token'] || !$config['meta_catalog_id']) {
+// Validate config
+if (!$config['meta_token'] || !$config['meta_catalog']) {
     die("ERROR: META_ACCESS_TOKEN and META_CATALOG_ID required\n");
 }
 
 // Load classes
-require_once __DIR__ . '/DatabaseConnection.php';
+require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/MetaCommerceAPI.php';
 require_once __DIR__ . '/ProductSync.php';
 
 try {
-    echo "[INFO] Starting sync...\n";
-    echo "[INFO] Database: {$config['db_name']} @ {$config['db_host']}\n";
+    echo "[INFO] Connecting to MySQL database...\n";
     
-    // Initialize database
-    $db = new DatabaseConnection(
+    // Connect to database
+    $db = new Database(
         $config['db_host'],
-        $config['db_name'],
         $config['db_user'],
         $config['db_password'],
-        $config['db_port']
+        $config['db_name']
     );
+    
+    echo "[INFO] Initializing Meta API...\n";
     
     // Initialize Meta API
     $meta_api = new MetaCommerceAPI(
-        $config['meta_access_token'],
-        $config['meta_catalog_id']
+        $config['meta_token'],
+        $config['meta_catalog']
     );
     
-    // Initialize sync
-    $sync = new ProductSync($db, $meta_api);
+    echo "[INFO] Starting sync...\n";
     
-    // Run sync
+    // Initialize and run sync
+    $sync = new ProductSync($db, $meta_api);
     $result = $sync->syncAllProducts();
     
     if ($result) {
-        echo "[SUCCESS] Product sync completed\n";
+        echo "[SUCCESS] Sync completed\n";
     } else {
-        echo "[ERROR] Product sync failed\n";
+        echo "[ERROR] Sync failed\n";
     }
     
-    // Get sync stats
-    $logs = $db->query("SELECT * FROM meta_sync_logs ORDER BY created_at DESC LIMIT 1");
-    if ($logs && !isset($logs[0]['error'])) {
-        $log = $logs[0];
-        echo "\n=== SYNC REPORT ===\n";
-        echo "Status: {$log['status']}\n";
-        echo "Products Synced: {$log['products_synced']}\n";
-        echo "Products Updated: {$log['products_updated']}\n";
-        echo "Products Failed: {$log['products_failed']}\n";
-        if (!empty($log['error_message'])) {
-            echo "Error: {$log['error_message']}\n";
-        }
-    }
-    
-    // Get product count
-    $count_result = $db->queryOne("SELECT COUNT(*) as total FROM meta_products");
-    if ($count_result && !isset($count_result['error'])) {
-        echo "\nTotal products in database: {$count_result['total']}\n";
+    // Get stats
+    $count_result = $db->query("SELECT COUNT(*) as total FROM meta_products");
+    if ($count_result) {
+        $row = $count_result->fetch_assoc();
+        echo "Total products: " . $row['total'] . "\n";
     }
     
     $db->close();
     
 } catch (Exception $e) {
-    echo "[ERROR] {$e->getMessage()}\n";
+    echo "[ERROR] " . $e->getMessage() . "\n";
     exit(1);
 }
 ?>

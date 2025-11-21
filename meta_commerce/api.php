@@ -1,144 +1,79 @@
 <?php
 /**
- * Meta Commerce API Endpoint (PHP/Laravel Ready)
- * Provides REST API for product search and retrieval
+ * Meta Commerce API - MySQLi Version
+ * REST API for product search and retrieval
  * 
  * Usage:
- * GET /search?q=batman+shirts&limit=10
+ * GET /search?q=batman&limit=10
  * GET /product/123
- * GET /search?q=shirt&min_price=10&max_price=100&category=clothing
  */
 
 header('Content-Type: application/json');
 
-// Load classes
-require_once __DIR__ . '/DatabaseConnection.php';
-require_once __DIR__ . '/ProductSearch.php';
-
-// Configuration from environment
+// Configuration
 $config = [
     'db_host' => getenv('DB_HOST') ?: 'localhost',
-    'db_name' => getenv('DB_NAME') ?: 'meta_commerce',
-    'db_user' => getenv('DB_USER') ?: 'postgres',
-    'db_password' => getenv('DB_PASSWORD') ?: ''
+    'db_user' => getenv('DB_USER') ?: 'root',
+    'db_password' => getenv('DB_PASSWORD') ?: '',
+    'db_name' => getenv('DB_NAME') ?: 'meta_commerce'
 ];
 
+// Load classes
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/ProductSearch.php';
+
 try {
-    // Initialize database
-    $db = new DatabaseConnection(
+    // Connect to database
+    $db = new Database(
         $config['db_host'],
-        $config['db_name'],
         $config['db_user'],
-        $config['db_password']
+        $config['db_password'],
+        $config['db_name']
     );
     
     // Initialize search
     $search = new ProductSearch($db);
     
-    // Route handling
+    // Parse request
     $method = $_SERVER['REQUEST_METHOD'];
     $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-    $path = preg_replace('/^\/meta_commerce\//', '', $path);
+    $path = preg_replace('/^\/meta_commerce\/(api\.php)?/', '', $path);
+    $path = trim($path, '/');
     
-    // API Routes
-    if ($path === '' && $method === 'GET') {
+    // Route handling
+    if (empty($path) && $method === 'GET') {
         // Status endpoint
-        $products_count = $db->queryOne("SELECT COUNT(*) as count FROM meta_products");
+        $count_result = $db->query("SELECT COUNT(*) as count FROM meta_products");
+        $row = $count_result->fetch_assoc();
+        
         echo json_encode([
             'success' => true,
             'status' => 'running',
             'version' => '1.0',
-            'total_products' => $products_count['count'] ?? 0
+            'total_products' => $row['count'] ?? 0
         ]);
         
     } elseif ($path === 'search' && $method === 'GET') {
         // Search endpoint
         $query = $_GET['q'] ?? '';
-        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 10;
+        $limit = (int)($_GET['limit'] ?? 10);
         
         if (empty($query)) {
-            http_response_code(400);
             echo json_encode([
                 'success' => false,
-                'error' => 'Search query required'
+                'error' => 'Search query required (q parameter)'
             ]);
             exit;
         }
         
-        // Check for filters (advanced)
-        $filters = [];
-        if (isset($_GET['min_price'])) {
-            $filters['min_price'] = (float)$_GET['min_price'];
-        }
-        if (isset($_GET['max_price'])) {
-            $filters['max_price'] = (float)$_GET['max_price'];
-        }
-        if (isset($_GET['category'])) {
-            $filters['category'] = isset($_GET['category']) ? $_GET['category'] : '';
-        }
-        if (isset($_GET['variant'])) {
-            $filters['variant_value'] = isset($_GET['variant']) ? $_GET['variant'] : '';
-        }
-        
-        if (!empty($filters)) {
-            $result = $search->searchWithFilters($query, $filters, (int)$limit);
-        } else {
-            $result = $search->search($query, (int)$limit);
-        }
-        
+        $result = $search->search($query, $limit);
         echo json_encode($result);
         
     } elseif (preg_match('/^product\/(\d+)$/', $path, $matches) && $method === 'GET') {
         // Product details endpoint
         $product_id = (int)$matches[1];
-        $result = $search->getProductDetails($product_id);
+        $result = $search->getProduct($product_id);
         echo json_encode($result);
-        
-    } elseif ($path === 'catalog/products' && $method === 'GET') {
-        // List all products endpoint
-        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
-        $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
-        
-        $products = $db->query(
-            "SELECT * FROM meta_products WHERE status = 'active' ORDER BY name LIMIT ? OFFSET ?",
-            [$limit, $offset]
-        );
-        
-        $total = $db->queryOne("SELECT COUNT(*) as count FROM meta_products WHERE status = 'active'");
-        
-        echo json_encode([
-            'success' => true,
-            'products' => $products ?: [],
-            'total' => $total['count'] ?? 0,
-            'limit' => $limit,
-            'offset' => $offset
-        ]);
-        
-    } elseif ($path === 'catalog' && $method === 'GET') {
-        // Get catalog details
-        $catalog = $db->queryOne("SELECT * FROM meta_catalogs ORDER BY created_at DESC LIMIT 1");
-        
-        if ($catalog) {
-            echo json_encode([
-                'success' => true,
-                'catalog' => $catalog
-            ]);
-        } else {
-            http_response_code(404);
-            echo json_encode([
-                'success' => false,
-                'error' => 'No catalog found'
-            ]);
-        }
-        
-    } elseif ($path === 'sync/stats' && $method === 'GET') {
-        // Sync statistics
-        $stats = $db->queryOne("SELECT * FROM meta_sync_logs ORDER BY created_at DESC LIMIT 1");
-        
-        echo json_encode([
-            'success' => true,
-            'last_sync' => $stats ?: null
-        ]);
         
     } else {
         http_response_code(404);
