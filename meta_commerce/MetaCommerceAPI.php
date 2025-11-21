@@ -11,8 +11,8 @@
 class MetaCommerceAPI {
     private $access_token;
     private $catalog_id;
-    private $api_version = 'v18.0';
-    private $base_url = 'https://graph.instagram.com';
+    private $api_version = 'v21.0';
+    private $base_url = 'https://graph.facebook.com';
     
     public function __construct($access_token, $catalog_id) {
         $this->access_token = $access_token;
