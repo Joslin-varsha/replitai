@@ -1,7 +1,7 @@
 <?php
 /**
  * Meta Commerce Product Sync Script
- * Syncs all products from Meta API to local database
+ * Syncs all products from Meta API to local MySQL database
  * 
  * Usage:
  * php sync.php --access-token=YOUR_TOKEN --catalog-id=YOUR_CATALOG_ID
@@ -10,8 +10,8 @@
  * META_ACCESS_TOKEN=your_token
  * META_CATALOG_ID=your_catalog_id
  * DB_HOST=localhost
- * DB_NAME=commerce_db
- * DB_USER=postgres
+ * DB_NAME=meta_commerce
+ * DB_USER=root
  * DB_PASSWORD=password
  */
 
@@ -20,13 +20,14 @@ $config = [
     'meta_access_token' => getenv('META_ACCESS_TOKEN'),
     'meta_catalog_id' => getenv('META_CATALOG_ID'),
     'db_host' => getenv('DB_HOST') ?: 'localhost',
+    'db_port' => getenv('DB_PORT') ?: 3306,
     'db_name' => getenv('DB_NAME') ?: 'meta_commerce',
-    'db_user' => getenv('DB_USER') ?: 'postgres',
+    'db_user' => getenv('DB_USER') ?: 'root',
     'db_password' => getenv('DB_PASSWORD') ?: ''
 ];
 
 // Parse command line arguments
-$options = getopt('', ['access-token:', 'catalog-id:', 'host:', 'database:', 'user:', 'password:']);
+$options = getopt('', ['access-token:', 'catalog-id:', 'host:', 'port:', 'database:', 'user:', 'password:']);
 
 if (isset($options['access-token'])) {
     $config['meta_access_token'] = $options['access-token'];
@@ -36,6 +37,9 @@ if (isset($options['catalog-id'])) {
 }
 if (isset($options['host'])) {
     $config['db_host'] = $options['host'];
+}
+if (isset($options['port'])) {
+    $config['db_port'] = $options['port'];
 }
 if (isset($options['database'])) {
     $config['db_name'] = $options['database'];
@@ -53,43 +57,37 @@ if (!$config['meta_access_token'] || !$config['meta_catalog_id']) {
 }
 
 // Load classes
-require_once __DIR__ . '/MetaCommerceAPI.php';
 require_once __DIR__ . '/DatabaseConnection.php';
+require_once __DIR__ . '/MetaCommerceAPI.php';
 require_once __DIR__ . '/ProductSync.php';
 
-// Initialize
-echo "[INFO] Starting Meta Commerce Sync\n";
-echo "[INFO] Catalog ID: {$config['meta_catalog_id']}\n";
-
 try {
-    // Connect to database
-    echo "[INFO] Connecting to database...\n";
+    echo "[INFO] Starting sync...\n";
+    echo "[INFO] Database: {$config['db_name']} @ {$config['db_host']}\n";
+    
+    // Initialize database
     $db = new DatabaseConnection(
         $config['db_host'],
         $config['db_name'],
         $config['db_user'],
-        $config['db_password']
+        $config['db_password'],
+        $config['db_port']
     );
-    echo "[OK] Database connected\n";
     
     // Initialize Meta API
-    echo "[INFO] Initializing Meta API client...\n";
     $meta_api = new MetaCommerceAPI(
         $config['meta_access_token'],
         $config['meta_catalog_id']
     );
-    echo "[OK] Meta API client ready\n";
     
-    // Start sync
-    echo "[INFO] Starting product sync...\n";
+    // Initialize sync
     $sync = new ProductSync($db, $meta_api);
     
-    $start_time = time();
+    // Run sync
     $result = $sync->syncAllProducts();
-    $elapsed = time() - $start_time;
     
     if ($result) {
-        echo "[SUCCESS] Product sync completed in {$elapsed} seconds\n";
+        echo "[SUCCESS] Product sync completed\n";
     } else {
         echo "[ERROR] Product sync failed\n";
     }
@@ -120,6 +118,4 @@ try {
     echo "[ERROR] {$e->getMessage()}\n";
     exit(1);
 }
-
-echo "\n[INFO] Sync script completed\n";
 ?>
