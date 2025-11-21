@@ -96,7 +96,7 @@ function metaGetCatalogDetails($catalog_id) {
 function metaGetCatalogProducts($catalog_id, $limit = 100, $after = null) {
     $params = [
         'limit' => $limit,
-        'fields' => 'id,name,description,price,image_url,category,status,updated_time'
+        'fields' => 'id,name,description,price,image_url,category,status,updated_time,variants,attributes'
     ];
     
     if ($after) {
@@ -178,7 +178,14 @@ function syncProduct($conn, $product_data) {
     
     if ($check && $check->num_rows > 0) {
         // Update existing
+        $existing = dbFetchOne($check);
+        $product_id = $existing['id'];
+        
         dbQuery($conn, "UPDATE meta_products SET name = '{$name}', description = '{$description}', price = {$price}, image_url = '{$image_url}', status = '{$status}', last_synced_at = NOW() WHERE meta_product_id = '{$meta_id}'");
+        
+        // Sync variants for existing product
+        syncProductVariants($conn, $product_id, $product_data);
+        
         return false;
     } else {
         // Insert new
@@ -187,7 +194,41 @@ function syncProduct($conn, $product_data) {
         $product_id = $conn->insert_id;
         updateSearchCache($conn, $product_id, $product_data);
         
+        // Sync variants for new product
+        syncProductVariants($conn, $product_id, $product_data);
+        
         return true;
+    }
+}
+
+function syncProductVariants($conn, $product_id, $product_data) {
+    $variants = $product_data['variants'] ?? [];
+    
+    if (empty($variants)) {
+        return;
+    }
+    
+    // Handle if variants is an array of objects
+    if (is_array($variants)) {
+        foreach ($variants as $variant) {
+            $variant_sku = dbEscape($conn, $variant['id'] ?? $variant['sku'] ?? '');
+            $variant_name = dbEscape($conn, $variant['name'] ?? '');
+            $variant_type = dbEscape($conn, $variant['type'] ?? 'default');
+            $variant_value = dbEscape($conn, $variant['value'] ?? '');
+            $variant_price = (float)($variant['price'] ?? 0);
+            $quantity = (int)($variant['availability'] ?? $variant['quantity'] ?? 0);
+            
+            // Check if variant exists
+            $check = dbQuery($conn, "SELECT id FROM meta_product_variants WHERE product_id = {$product_id} AND variant_sku = '{$variant_sku}' LIMIT 1");
+            
+            if ($check && $check->num_rows > 0) {
+                // Update variant
+                dbQuery($conn, "UPDATE meta_product_variants SET variant_name = '{$variant_name}', variant_type = '{$variant_type}', variant_value = '{$variant_value}', price = {$variant_price}, quantity_in_stock = {$quantity} WHERE product_id = {$product_id} AND variant_sku = '{$variant_sku}'");
+            } else {
+                // Insert new variant
+                dbQuery($conn, "INSERT INTO meta_product_variants (product_id, variant_sku, variant_name, variant_type, variant_value, price, quantity_in_stock) VALUES ({$product_id}, '{$variant_sku}', '{$variant_name}', '{$variant_type}', '{$variant_value}', {$variant_price}, {$quantity})");
+            }
+        }
     }
 }
 
@@ -243,17 +284,18 @@ function getProduct($conn, $product_id) {
     }
     
     // Get variants
-    $variants_result = dbQuery($conn, "SELECT * FROM meta_product_variants WHERE product_id = {$product_id}");
+    $variants_result = dbQuery($conn, "SELECT id, variant_sku, variant_name, variant_type, variant_value, price, quantity_in_stock FROM meta_product_variants WHERE product_id = {$product_id} ORDER BY variant_type, variant_value");
     $variants = dbFetchAll($variants_result);
     
     // Get attributes
-    $attributes_result = dbQuery($conn, "SELECT * FROM meta_product_attributes WHERE product_id = {$product_id}");
+    $attributes_result = dbQuery($conn, "SELECT attribute_name, attribute_value, attribute_type FROM meta_product_attributes WHERE product_id = {$product_id} ORDER BY attribute_type");
     $attributes = dbFetchAll($attributes_result);
     
     return [
         'success' => true,
         'product' => $product,
         'variants' => $variants,
+        'variants_count' => count($variants),
         'attributes' => $attributes
     ];
 }
