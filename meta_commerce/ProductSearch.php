@@ -47,7 +47,7 @@ class ProductSearch {
     }
     
     /**
-     * Full-text search in product cache
+     * Full-text search in product cache (MySQL)
      */
     private function fullTextSearch($query, $limit) {
         $sql = "
@@ -61,17 +61,17 @@ class ProductSearch {
                 p.image_url,
                 p.status,
                 pc.search_text,
-                pc.keywords
+                pc.keywords,
+                MATCH(pc.search_text, pc.keywords) AGAINST(? IN BOOLEAN MODE) as relevance
             FROM meta_products p
             JOIN meta_product_search_cache pc ON p.id = pc.product_id
             WHERE p.status = 'active'
             AND (
-                MATCH(pc.search_text) AGAINST(? IN BOOLEAN MODE)
-                OR MATCH(pc.keywords) AGAINST(? IN BOOLEAN MODE)
-                OR p.name ILIKE ?
-                OR p.description ILIKE ?
+                MATCH(pc.search_text, pc.keywords) AGAINST(? IN BOOLEAN MODE)
+                OR p.name LIKE ?
+                OR p.description LIKE ?
             )
-            ORDER BY p.name
+            ORDER BY relevance DESC, p.name
             LIMIT ?
         ";
         
@@ -102,7 +102,6 @@ class ProductSearch {
             }
             
             // Find similar products using AI
-            // This would use cosine similarity or another vector similarity metric
             $sql = "
                 SELECT
                     p.id,
@@ -224,7 +223,7 @@ class ProductSearch {
                 LEFT JOIN meta_product_variants v ON p.id = v.product_id
                 LEFT JOIN meta_product_categories c ON p.id = c.product_id
                 WHERE p.status = 'active'
-                AND p.name ILIKE ?
+                AND p.name LIKE ?
             ";
             
             $params = ['%' . $query . '%'];
@@ -253,7 +252,7 @@ class ProductSearch {
             }
             
             $sql .= " ORDER BY p.name LIMIT ?";
-            $params[] = $limit;
+            $params[] = (int)$limit;
             
             $results = $this->db->query($sql, $params);
             
