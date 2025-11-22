@@ -367,18 +367,92 @@ Always be helpful, professional, patient, and conversational."""
         
         agent = self.loaded_agents.get(client_id)
         
-        if not agent:
+        if agent:
+            result = agent.answer_question(message)
             return {
-                "answer": "I apologize, but I'm not fully configured yet. Please contact support.",
-                "sources": []
+                "answer": result["answer"],
+                "sources": result["sources"],
+                "tools_used": []
             }
         
-        result = agent.answer_question(message)
-        return {
-            "answer": result["answer"],
-            "sources": result["sources"],
-            "tools_used": []
-        }
+        # Fallback: Use direct OpenAI chat without RAG
+        return self._process_with_direct_chat(client_id, message)
+    
+    def _process_with_direct_chat(self, client_id: str, message: str) -> Dict[str, Any]:
+        """Process with direct OpenAI chat (no RAG, no function calling)."""
+        try:
+            from client_manager import ClientManager
+            
+            manager = ClientManager()
+            client_info = manager.get_client(client_id)
+            
+            ai_model = "openai"
+            if client_info:
+                ai_model = client_info.get("ai_model", "openai")
+            
+            # Create a simple chat response
+            if ai_model == "openai":
+                agent = OpenAIAgent()
+                if not agent.api_key:
+                    return {
+                        "answer": "I apologize, but I'm not fully configured yet. Please contact support.",
+                        "sources": []
+                    }
+                
+                response = agent.chat([
+                    {
+                        "role": "system",
+                        "content": "You are a helpful customer service assistant for an e-commerce business. Be friendly and professional."
+                    },
+                    {
+                        "role": "user",
+                        "content": message
+                    }
+                ])
+                
+                return {
+                    "answer": response,
+                    "sources": [],
+                    "tools_used": []
+                }
+            elif ai_model == "gemini":
+                agent = GeminiAgent()
+                if not agent.api_key:
+                    return {
+                        "answer": "I apologize, but I'm not fully configured yet. Please contact support.",
+                        "sources": []
+                    }
+                
+                response = agent.chat([
+                    {
+                        "role": "system",
+                        "content": "You are a helpful customer service assistant for an e-commerce business. Be friendly and professional."
+                    },
+                    {
+                        "role": "user",
+                        "content": message
+                    }
+                ])
+                
+                return {
+                    "answer": response,
+                    "sources": [],
+                    "tools_used": []
+                }
+            
+            return {
+                "answer": "Unknown AI model configured.",
+                "sources": []
+            }
+            
+        except Exception as e:
+            print(f"Error in direct chat: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "answer": f"I encountered an error: {str(e)}",
+                "sources": []
+            }
     
     def _load_rag_agent(self, client_id: str):
         """Load RAG agent for client."""
