@@ -25,6 +25,7 @@ This project is a Python-based agentic AI chatbot system designed to provide int
 
 ### Training Scripts
 ```
+training/
 ├── train_from_shopify.py          # Shopify product training
 ├── train_from_woocommerce.py      # WooCommerce product training
 ├── train_from_meta.py             # Meta database product training
@@ -60,10 +61,10 @@ This project is a Python-based agentic AI chatbot system designed to provide int
 ### Supported Platforms
 | Platform | Training Script | Data Source | Order Creation | Status Tracking |
 |----------|-----------------|-------------|-----------------|-----------------|
-| **Shopify** | train_from_shopify.py | Shopify API | ✓ Shopify API | ✓ Shopify API |
-| **WooCommerce** | train_from_woocommerce.py | WooCommerce API | ✓ WooCommerce API | ✓ WooCommerce API |
-| **Meta Commerce** | train_from_meta.py | Meta MySQL DB | ✓ MySQL DB | ✓ SQLite Memory |
-| **Custom (Excel)** | train_from_excel.py | Excel/CSV File | ✓ SQLite DB | ✓ SQLite Memory |
+| **Shopify** | training/train_from_shopify.py | Shopify API | ✓ Shopify API | ✓ Shopify API |
+| **WooCommerce** | training/train_from_woocommerce.py | WooCommerce API | ✓ WooCommerce API | ✓ WooCommerce API |
+| **Meta Commerce** | training/train_from_meta.py | Meta MySQL DB | ✓ MySQL DB | ✓ SQLite Memory |
+| **Custom (Excel)** | training/train_from_excel.py | Excel/CSV File | ✓ SQLite DB | ✓ SQLite Memory |
 
 ### RAG System
 - **Vector Store**: ChromaDB (file-based, per-client in `data/clients/{client_id}/chroma_db/`)
@@ -160,18 +161,18 @@ export GEMINI_API_KEY=AI...
 ### 4. Train Data (Choose One Platform)
 ```bash
 # Shopify
-python train_from_shopify.py shopify_client myshop api_key
+python training/train_from_shopify.py shopify_client myshop api_key
 
 # WooCommerce
-python train_from_woocommerce.py woo_client https://store.com/wp-json/wc/v3 key secret
+python training/train_from_woocommerce.py woo_client https://store.com/wp-json/wc/v3 key secret
 
 # Meta (requires sync first)
 curl "http://localhost:8001/meta.php?action=sync"
-python train_from_meta.py meta_client
+python training/train_from_meta.py meta_client
 
 # Excel
 # Place file at: data/clients/excel_client/products.xlsx
-python train_from_excel.py excel_client
+python training/train_from_excel.py excel_client
 ```
 
 ### 5. Start Server
