@@ -11,11 +11,13 @@ import os
 from dotenv import load_dotenv
 
 from chat_controller import ChatController
+from client_manager import ClientManager
 
 load_dotenv()
 
 app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
 chat_controller = ChatController()
+client_manager = ClientManager()
 
 
 class ChatRequest(BaseModel):
@@ -29,6 +31,33 @@ class ChatRequest(BaseModel):
         if not v or not v.strip():
             raise ValueError('Cannot be empty')
         return v.strip()
+
+
+class CreateClientRequest(BaseModel):
+    """Request to create a new client with platform and credentials."""
+    client_id: str = Field(..., description="Unique client identifier (e.g., 'shopify_store_1')", min_length=1)
+    name: str = Field(..., description="Client business name", min_length=1)
+    website_url: str = Field(..., description="Client's website URL", min_length=1)
+    whatsapp_number: str = Field(..., description="Contact WhatsApp number", min_length=1)
+    platform: Optional[str] = Field(None, description="Platform type (shopify, woocommerce, meta, custom)")
+    ai_model: str = Field("openai", description="AI model (openai or gemini)")
+    platform_credentials: Optional[Dict[str, str]] = Field(None, description="Platform-specific credentials")
+    
+    @validator('client_id', 'name', 'website_url', 'whatsapp_number')
+    def no_empty_strings(cls, v):
+        if not v or not v.strip():
+            raise ValueError('Cannot be empty')
+        return v.strip()
+
+
+class CreateClientResponse(BaseModel):
+    """Response when creating a new client."""
+    success: bool
+    client_id: str = ""
+    message: str = ""
+    platform: Optional[str] = None
+    has_credentials: bool = False
+    error: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
@@ -46,9 +75,122 @@ async def root():
         "name": "WhatsApp AI Chatbot (SaaS)",
         "version": "3.0.0",
         "status": "running",
-        "how_to_use": "POST /chat with {client_id, user_id, message}",
+        "endpoints": {
+            "POST /client/create": "Create new client with platform & credentials",
+            "GET /clients": "List all registered clients",
+            "POST /chat": "Send chat message"
+        },
         "data_isolation": "multi-tenant with complete client/user isolation"
     }
+
+
+@app.post("/client/create", response_model=CreateClientResponse)
+async def create_client(request: CreateClientRequest) -> CreateClientResponse:
+    """
+    Create a new client with platform and credentials.
+    
+    Parameters:
+    - client_id: Unique identifier (e.g., "shopify_store_1")
+    - name: Client business name
+    - website_url: Client's website
+    - whatsapp_number: Contact number
+    - platform: Platform type (shopify, woocommerce, meta, custom)
+    - ai_model: AI model (openai or gemini)
+    - platform_credentials: Platform-specific credentials (dict)
+    
+    Example:
+    {
+      "client_id": "shopify_store_1",
+      "name": "My Shopify Store",
+      "website_url": "https://mystore.myshopify.com",
+      "whatsapp_number": "+1-555-0100",
+      "platform": "shopify",
+      "ai_model": "openai",
+      "platform_credentials": {
+        "store_url": "https://mystore.myshopify.com",
+        "access_token": "shppa_e23a8f7bc123"
+      }
+    }
+    """
+    try:
+        # Check if client already exists
+        if client_manager.client_exists(request.client_id):
+            return CreateClientResponse(
+                success=False,
+                client_id=request.client_id,
+                error=f"Client '{request.client_id}' already exists"
+            )
+        
+        # Add client with platform and credentials
+        success = client_manager.add_client(
+            client_id=request.client_id,
+            name=request.name,
+            website_url=request.website_url,
+            whatsapp_number=request.whatsapp_number,
+            ai_model=request.ai_model,
+            platform=request.platform,
+            platform_credentials=request.platform_credentials or {}
+        )
+        
+        if success:
+            has_creds = bool(request.platform_credentials)
+            return CreateClientResponse(
+                success=True,
+                client_id=request.client_id,
+                message=f"Client '{request.client_id}' created successfully{'with credentials' if has_creds else ''}",
+                platform=request.platform,
+                has_credentials=has_creds
+            )
+        else:
+            return CreateClientResponse(
+                success=False,
+                client_id=request.client_id,
+                error="Failed to create client"
+            )
+    
+    except Exception as e:
+        return CreateClientResponse(
+            success=False,
+            client_id=request.client_id,
+            error=f"Error creating client: {str(e)}"
+        )
+
+
+@app.get("/clients")
+async def list_clients():
+    """
+    List all registered clients with their platform and credential status.
+    
+    Returns:
+    - List of clients with id, name, platform, and credential status
+    """
+    try:
+        clients = client_manager.list_clients()
+        
+        formatted_clients = []
+        for client in clients:
+            formatted_clients.append({
+                "client_id": client.get("client_id"),
+                "name": client.get("name"),
+                "platform": client.get("platform"),
+                "website_url": client.get("website_url"),
+                "whatsapp_number": client.get("whatsapp_number"),
+                "ai_model": client.get("ai_model"),
+                "has_credentials": bool(client.get("platform_credentials")),
+                "created_at": client.get("created_at"),
+                "last_crawled": client.get("last_crawled")
+            })
+        
+        return {
+            "success": True,
+            "total": len(formatted_clients),
+            "clients": formatted_clients
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 
 @app.post("/chat", response_model=ChatResponse)
