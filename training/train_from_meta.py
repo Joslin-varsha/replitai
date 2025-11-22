@@ -21,53 +21,36 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_products_from_meta(client_id: str):
+def fetch_products_from_api(client_id: str, api_url: str):
     """
-    Fetch products directly from Meta API using stored credentials.
-    Eliminates circular dependency by NOT calling the backend API.
+    Fetch Meta products from your backend API.
+    Backend handles Meta API integration and sends us the products.
     """
     try:
-        # Get client and credentials from manager
-        manager = ClientManager()
-        client = manager.get_client(client_id)
-        
-        if not client or not client.get("platform_credentials"):
-            print(f"  ❌ No Meta credentials found for client: {client_id}")
-            return []
-        
-        creds = client.get("platform_credentials", {})
-        access_token = creds.get("access_token")
-        catalog_id = creds.get("catalog_id")
-        
-        if not access_token or not catalog_id:
-            print(f"  ❌ Missing Meta credentials (access_token or catalog_id)")
-            return []
-        
-        print(f"  → Connecting to Meta Catalog: {catalog_id}")
-        
-        # Fetch products from Meta Graph API
-        url = f"https://graph.instagram.com/v18.0/{catalog_id}/products"
-        
-        params = {
-            "access_token": access_token,
-            "fields": "id,name,description,price,image_url,url"
-        }
-        
-        response = requests.get(url, params=params, timeout=30)
+        response = requests.get(
+            f"{api_url}/api/products",
+            params={
+                "client_id": client_id,
+                "platform": "meta"
+            },
+            timeout=60
+        )
         
         if response.status_code == 200:
             data = response.json()
-            products = data.get("data", [])
-            print(f"  ✓ Fetched {len(products)} products from Meta")
-            return products
+            if data.get("success"):
+                products = data.get("products", [])
+                print(f"  ✓ Received {len(products)} products from API")
+                return products
+            else:
+                print(f"  ❌ API Error: {data.get('error', 'Unknown error')}")
+                return []
         else:
-            print(f"  ❌ Meta API Error: {response.status_code}")
-            if response.text:
-                print(f"     {response.text[:200]}")
+            print(f"  ❌ HTTP Error: {response.status_code}")
             return []
             
     except Exception as e:
-        print(f"  ❌ Error fetching from Meta: {e}")
+        print(f"  ❌ Error fetching products: {e}")
         return []
 
 
@@ -123,26 +106,27 @@ def products_to_text(products: list) -> str:
     return "\n".join(text_content)
 
 
-def train_from_meta(client_id: str, api_url: str = None):
+def train_from_meta(client_id: str, api_url: str):
     """
-    Train AI chatbot from Meta products.
-    Fetches directly from Meta API (no circular dependency).
+    Train AI chatbot from Meta products via backend API.
+    Backend handles Meta API integration.
     
     Args:
         client_id: Client identifier
-        api_url: Ignored (kept for backwards compatibility)
+        api_url: Backend API URL
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from Meta Products")
+    print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
     # Step 1: Verify client exists
     print(f"[1/5] Verifying client exists...")
     print(f"  ✓ Client '{client_id}' verified")
     
-    # Step 2: Fetch products directly from Meta
-    print(f"\n[2/5] Fetching Meta products...")
-    products = fetch_products_from_meta(client_id)
+    # Step 2: Fetch products from backend API
+    print(f"\n[2/5] Fetching Meta products from API...")
+    products = fetch_products_from_api(client_id, api_url)
     
     if not products:
         print(f"  ❌ No products received from API")
