@@ -269,6 +269,81 @@ async def chat(request: ChatRequest) -> ChatResponse:
         )
 
 
+@app.get("/api/products")
+async def get_products(client_id: str, platform: str = None):
+    """
+    Get products for training.
+    
+    Used by training scripts to fetch products from backend.
+    For now, returns sample products.
+    
+    Parameters:
+    - client_id: Client identifier
+    - platform: Platform type (shopify, woocommerce, meta, custom)
+    
+    Returns:
+    - success: True/False
+    - products: List of products for training
+    """
+    try:
+        client = client_manager.get_client(client_id)
+        
+        if not client:
+            return {
+                "success": False,
+                "error": f"Client '{client_id}' not found"
+            }
+        
+        client_platform = client.get("platform") or platform
+        credentials = client.get("platform_credentials", {})
+        
+        # For now, return sample products
+        # TODO: Implement actual platform API calls using credentials
+        sample_products = [
+            {
+                "id": "1",
+                "name": "Sample Product 1",
+                "sku": "SKU-001",
+                "price": "29.99",
+                "description": "This is a sample product for testing",
+                "category": "Electronics",
+                "inventory_quantity": 100
+            },
+            {
+                "id": "2",
+                "name": "Sample Product 2",
+                "sku": "SKU-002",
+                "price": "49.99",
+                "description": "Another sample product",
+                "category": "Accessories",
+                "inventory_quantity": 50
+            },
+            {
+                "id": "3",
+                "name": "Sample Product 3",
+                "sku": "SKU-003",
+                "price": "19.99",
+                "description": "Third sample product",
+                "category": "Software",
+                "inventory_quantity": 200
+            }
+        ]
+        
+        return {
+            "success": True,
+            "client_id": client_id,
+            "platform": client_platform,
+            "products": sample_products,
+            "note": "Using sample products. Configure actual platform API integration."
+        }
+    
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e)
+        }
+
+
 @app.delete("/chat/{client_id}/{user_id}")
 async def clear_chat(client_id: str, user_id: str):
     """

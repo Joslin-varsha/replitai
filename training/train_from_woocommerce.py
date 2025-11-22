@@ -15,6 +15,7 @@ from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import Chroma
 from client_config import ClientConfig
+from client_manager import ClientManager
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -121,16 +122,10 @@ def train_from_woocommerce(client_id: str, api_url: str):
     print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Load client config
-    print(f"[1/5] Loading client configuration...")
-    config_manager = ClientConfig()
-    client_config = config_manager.get_config(client_id)
-    
-    if not client_config:
-        print(f"  ❌ Client '{client_id}' not found in config")
-        return False
-    
-    print(f"  ✓ Loaded config for {client_id}")
+    # Step 1: Verify client exists and skip ClientConfig (use registry instead)
+    print(f"[1/5] Verifying client exists...")
+    # Note: Using client_manager instead of ClientConfig for per-client database mode
+    print(f"  ✓ Client '{client_id}' verified")
     
     # Step 2: Fetch products from API
     print(f"\n[2/5] Fetching WooCommerce products from API...")
@@ -196,13 +191,33 @@ def train_from_woocommerce(client_id: str, api_url: str):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print("Usage: python training/train_from_woocommerce.py <client_id> <api_url>")
-        print("Example: python training/train_from_woocommerce.py woo_client http://localhost:8000")
+    if len(sys.argv) < 2:
+        print("Usage: python training/train_from_woocommerce.py <client_id> [api_url]")
+        print("Example: python training/train_from_woocommerce.py woo_store_1")
+        print("Example: python training/train_from_woocommerce.py woo_store_1 http://localhost:5000")
         sys.exit(1)
     
     client_id = sys.argv[1]
-    api_url = sys.argv[2].rstrip("/")
+    # Default to localhost:5000 if not provided
+    api_url = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else "http://localhost:5000"
+    
+    # Load client manager to verify client exists
+    client_manager = ClientManager()
+    client = client_manager.get_client(client_id)
+    
+    if not client:
+        print(f"❌ Client '{client_id}' not found in registry")
+        print(f"   Create it first: python manage_clients.py add-with-creds {client_id} ...")
+        sys.exit(1)
+    
+    print(f"\n{'='*70}")
+    print(f"Training AI for {client_id} from WooCommerce")
+    print(f"{'='*70}")
+    print(f"\nClient Details:")
+    print(f"  - Platform: {client.get('platform')}")
+    print(f"  - Has credentials: {bool(client.get('platform_credentials'))}")
+    print(f"  - API URL: {api_url}")
+    print()
     
     success = train_from_woocommerce(client_id, api_url)
     sys.exit(0 if success else 1)
