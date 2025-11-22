@@ -1,6 +1,6 @@
 """
 Train Client AI from Meta Product Database
-Syncs Meta products to RAG vector store
+Calls your backend API to fetch Meta products (from your synced database)
 """
 
 import sys
@@ -16,60 +16,86 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_meta_products(meta_api_url: str = "http://localhost:8001/meta.php"):
-    """Fetch all products from Meta database."""
+def fetch_products_from_api(client_id: str, api_url: str):
+    """
+    Fetch all Meta products from your backend API.
+    
+    Your backend should expose Meta data via:
+    GET /api/products?client_id={client_id}&platform=meta
+    """
     try:
         response = requests.get(
-            meta_api_url,
-            params={"action": "search", "q": "*", "limit": 1000},
-            timeout=30
+            f"{api_url}/api/products",
+            params={
+                "client_id": client_id,
+                "platform": "meta"
+            },
+            timeout=60
         )
+        
         if response.status_code == 200:
-            result = response.json()
-            if result.get("success"):
-                return result.get("results", [])
+            data = response.json()
+            if data.get("success"):
+                products = data.get("products", [])
+                print(f"  ✓ Received {len(products)} products from API")
+                return products
+            else:
+                print(f"  ❌ API Error: {data.get('error', 'Unknown error')}")
+                return []
+        else:
+            print(f"  ❌ HTTP Error: {response.status_code}")
+            return []
+            
     except Exception as e:
-        print(f"Error fetching Meta products: {e}")
-    return []
+        print(f"  ❌ Error fetching products: {e}")
+        return []
 
 
-def get_product_details(product_id: str, meta_api_url: str = "http://localhost:8001/meta.php"):
-    """Fetch product details with variants."""
-    try:
-        response = requests.get(
-            meta_api_url,
-            params={"action": "product", "id": product_id},
-            timeout=10
-        )
-        if response.status_code == 200:
-            result = response.json()
-            if result.get("success"):
-                return result
-    except Exception as e:
-        print(f"Error fetching product {product_id}: {e}")
-    return None
-
-
-def products_to_text(products_data: list) -> str:
-    """Convert Meta products to text for embedding."""
+def products_to_text(products: list) -> str:
+    """Convert products to text for embedding."""
     text_content = []
     
-    for product in products_data:
-        # Basic product info
+    for product in products:
         text = f"Product: {product.get('name', 'Unknown')}\n"
         text += f"ID: {product.get('id', '')}\n"
-        text += f"Price: ${product.get('price', 0)}\n"
+        text += f"SKU: {product.get('sku', '')}\n"
+        text += f"Price: ${product.get('price', '0')}\n"
         
         if product.get('description'):
             text += f"Description: {product.get('description')}\n"
         
-        # Add variants info
-        if product.get('variants_count', 0) > 0:
-            text += f"Available Variants: {product.get('variants_count')}\n"
-            if product.get('variants'):
-                for variant in product['variants']:
-                    text += f"  - {variant.get('variant_type')}: {variant.get('variant_value')} "
-                    text += f"(${variant.get('price', 0)})\n"
+        if product.get('category'):
+            text += f"Category: {product.get('category')}\n"
+        
+        if product.get('tags'):
+            text += f"Tags: {product.get('tags')}\n"
+        
+        if product.get('inventory_quantity'):
+            text += f"Stock: {product.get('inventory_quantity')} units\n"
+        
+        # Add variants
+        variants = product.get('variants', [])
+        if variants:
+            text += f"Available Variants:\n"
+            for variant in variants:
+                title = variant.get('title', 'Default')
+                price = variant.get('price', product.get('price', '0'))
+                sku = variant.get('sku', '')
+                stock = variant.get('inventory_quantity', 0)
+                
+                text += f"  - {title}"
+                if sku:
+                    text += f" (SKU: {sku})"
+                text += f": ${price}"
+                if stock:
+                    text += f" (Stock: {stock})"
+                text += "\n"
+                
+                # Add option values if available
+                option_values = variant.get('option_values', {})
+                if option_values:
+                    for opt_name, opt_value in option_values.items():
+                        text += f"      {opt_name}: {opt_value}\n"
         
         text += "\n---\n"
         text_content.append(text)
@@ -77,130 +103,101 @@ def products_to_text(products_data: list) -> str:
     return "\n".join(text_content)
 
 
-def train_from_meta(client_id: str, meta_api_url: str = "http://localhost:8001/meta.php"):
+def train_from_meta(client_id: str, api_url: str):
     """
-    Train AI chatbot from Meta product database.
+    Train AI chatbot from Meta products via your backend API.
     
     Args:
         client_id: Client identifier
-        meta_api_url: Meta API endpoint URL
+        api_url: Your backend API URL (e.g., http://your-backend.com)
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from Meta Products")
+    print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Fetch all Meta products
-    print(f"[1/4] Fetching Meta products...")
-    products = fetch_meta_products(meta_api_url)
+    # Step 1: Load client config
+    print(f"[1/5] Loading client configuration...")
+    config_manager = ClientConfig()
+    client_config = config_manager.get_config(client_id)
+    
+    if not client_config:
+        print(f"  ❌ Client '{client_id}' not found in config")
+        return False
+    
+    print(f"  ✓ Loaded config for {client_id}")
+    
+    # Step 2: Fetch products from API
+    print(f"\n[2/5] Fetching Meta products from API...")
+    products = fetch_products_from_api(client_id, api_url)
     
     if not products:
-        print(f"❌ No products found in Meta database")
+        print(f"  ❌ No products received from API")
         return False
     
     print(f"  ✓ Found {len(products)} products")
     
-    # Step 2: Get detailed info (variants) for each product
-    print(f"\n[2/4] Fetching product details with variants...")
-    detailed_products = []
-    for idx, product in enumerate(products):
-        product_id = product.get('id')
-        details = get_product_details(product_id, meta_api_url)
-        
-        if details and details.get('success'):
-            full_product = details.get('product', {})
-            full_product['variants'] = details.get('variants', [])
-            full_product['variants_count'] = details.get('variants_count', 0)
-            detailed_products.append(full_product)
-        else:
-            detailed_products.append(product)
-        
-        if (idx + 1) % 10 == 0:
-            print(f"  ... fetched {idx + 1}/{len(products)} products")
-    
-    print(f"  ✓ Fetched details for {len(detailed_products)} products")
-    
-    # Step 3: Convert to text for embedding
-    print(f"\n[3/4] Converting products to text for embedding...")
-    text_content = products_to_text(detailed_products)
+    # Step 3: Convert to text
+    print(f"\n[3/5] Converting products to text...")
+    text_content = products_to_text(products)
     print(f"  ✓ Generated {len(text_content)} characters of text")
     
     # Step 4: Split into chunks
-    print(f"\n[4/4] Creating vector database...")
+    print(f"\n[4/5] Splitting into chunks...")
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=200,
         length_function=len
     )
-    
     chunks = text_splitter.split_text(text_content)
     print(f"  ✓ Created {len(chunks)} chunks")
     
-    # Step 5: Create embeddings and store in vector DB
-    print(f"\n[5/5] Storing in vector database...")
+    # Step 5: Create embeddings and train vector store
+    print(f"\n[5/5] Creating embeddings and training vector store...")
     
-    # Get AI model from config
-    config_manager = ClientConfig()
-    config = config_manager.get_config(client_id)
-    ai_model = config.get("ai_settings", {}).get("model", "openai")
-    
-    # Create vector store directory
-    vector_store_path = f"./data/clients/{client_id}/chroma_db"
-    os.makedirs(vector_store_path, exist_ok=True)
+    # Determine embedding model
+    embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
     
     try:
-        if ai_model == "openai":
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                print(f"❌ OPENAI_API_KEY not set")
-                return False
-            
-            embeddings = OpenAIEmbeddings(api_key=api_key)
-            print(f"  ✓ Using OpenAI embeddings")
+        if embedding_model == "gemini":
+            embeddings = GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",
+                google_api_key=os.getenv("GEMINI_API_KEY")
+            )
         else:
-            api_key = os.getenv("GEMINI_API_KEY")
-            if not api_key:
-                print(f"❌ GEMINI_API_KEY not set")
-                return False
-            
-            embeddings = GoogleGenerativeAIEmbeddings(google_api_key=api_key)
-            print(f"  ✓ Using Gemini embeddings")
+            embeddings = OpenAIEmbeddings(
+                api_key=os.getenv("OPENAI_API_KEY")
+            )
         
         # Create vector store
+        vector_store_path = f"data/clients/{client_id}/chroma_db"
         vector_store = Chroma.from_texts(
             texts=chunks,
             embedding=embeddings,
             persist_directory=vector_store_path
         )
         
-        print(f"  ✓ Vector store created: {vector_store_path}")
-        print(f"  ✓ Stored {len(chunks)} chunks in ChromaDB")
+        # Persist
+        vector_store.persist()
         
-        print(f"\n{'='*70}")
-        print(f"✅ Training complete!")
-        print(f"{'='*70}\n")
-        print(f"Summary:")
-        print(f"  • Products: {len(detailed_products)}")
-        print(f"  • Chunks: {len(chunks)}")
-        print(f"  • Vector Store: {vector_store_path}")
-        print(f"  • Model: {ai_model}")
+        print(f"  ✓ Training complete!")
+        print(f"  ✓ Vector store saved to: {vector_store_path}")
         
         return True
         
     except Exception as e:
-        print(f"❌ Error creating vector store: {e}")
-        import traceback
-        traceback.print_exc()
+        print(f"  ❌ Error training vector store: {e}")
         return False
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python train_from_meta.py <client_id> [meta_api_url]")
-        print("Example: python train_from_meta.py acme_corp http://localhost:8001/meta.php")
+    if len(sys.argv) < 3:
+        print("Usage: python training/train_from_meta.py <client_id> <api_url>")
+        print("Example: python training/train_from_meta.py meta_client http://localhost:8000")
         sys.exit(1)
     
     client_id = sys.argv[1]
-    meta_api_url = sys.argv[2] if len(sys.argv) > 2 else "http://localhost:8001/meta.php"
+    api_url = sys.argv[2].rstrip("/")
     
-    success = train_from_meta(client_id, meta_api_url)
+    success = train_from_meta(client_id, api_url)
     sys.exit(0 if success else 1)

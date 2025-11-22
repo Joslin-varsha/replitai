@@ -1,12 +1,11 @@
 """
 Train Client AI from WooCommerce Product Catalog
-Syncs WooCommerce products to RAG vector store
+Calls your backend API to fetch WooCommerce products (synced to your database)
 """
 
 import sys
 import os
 import requests
-from requests.auth import HTTPBasicAuth
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -17,70 +16,87 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_woocommerce_products(api_url: str, consumer_key: str, consumer_secret: str):
-    """Fetch all products from WooCommerce."""
-    products = []
-    api_url = api_url.rstrip("/")
-    auth = HTTPBasicAuth(consumer_key, consumer_secret)
+def fetch_products_from_api(client_id: str, api_url: str):
+    """
+    Fetch all WooCommerce products from your backend API.
     
+    Your backend should sync WooCommerce data and expose it via:
+    GET /api/products?client_id={client_id}&platform=woocommerce
+    """
     try:
-        page = 1
-        per_page = 100
+        response = requests.get(
+            f"{api_url}/api/products",
+            params={
+                "client_id": client_id,
+                "platform": "woocommerce"
+            },
+            timeout=60
+        )
         
-        while True:
-            url = f"{api_url}/wp-json/wc/v3/products"
-            params = {"per_page": per_page, "page": page}
-            
-            response = requests.get(url, auth=auth, params=params, timeout=30)
-            
-            if response.status_code == 200:
-                page_products = response.json()
-                if not page_products:
-                    break
-                
-                products.extend(page_products)
-                page += 1
+        if response.status_code == 200:
+            data = response.json()
+            if data.get("success"):
+                products = data.get("products", [])
+                print(f"  ✓ Received {len(products)} products from API")
+                return products
             else:
-                print(f"Error: {response.status_code}")
-                break
-        
-        return products
+                print(f"  ❌ API Error: {data.get('error', 'Unknown error')}")
+                return []
+        else:
+            print(f"  ❌ HTTP Error: {response.status_code}")
+            return []
+            
     except Exception as e:
-        print(f"Error fetching WooCommerce products: {e}")
+        print(f"  ❌ Error fetching products: {e}")
         return []
 
 
 def products_to_text(products: list) -> str:
-    """Convert WooCommerce products to text for embedding."""
+    """Convert products to text for embedding."""
     text_content = []
     
     for product in products:
         text = f"Product: {product.get('name', 'Unknown')}\n"
         text += f"ID: {product.get('id', '')}\n"
+        text += f"SKU: {product.get('sku', '')}\n"
         text += f"Price: ${product.get('price', '0')}\n"
-        
-        if product.get('short_description'):
-            description = product['short_description'].replace("<p>", "").replace("</p>", "").replace("<br>", " ")
-            text += f"Description: {description}\n"
         
         if product.get('description'):
             description = product['description'].replace("<p>", "").replace("</p>", "").replace("<br>", " ")
-            if len(description) < 500:
-                text += f"Details: {description}\n"
+            text += f"Description: {description}\n"
         
-        if product.get('categories'):
-            categories = ", ".join([cat.get('name', '') for cat in product['categories']])
-            text += f"Categories: {categories}\n"
+        if product.get('category'):
+            text += f"Category: {product.get('category')}\n"
         
         if product.get('tags'):
-            tags = ", ".join([tag.get('name', '') for tag in product['tags']])
-            text += f"Tags: {tags}\n"
+            text += f"Tags: {product.get('tags')}\n"
         
-        # Add variants/attributes
-        if product.get('attributes'):
-            text += f"Options:\n"
-            for attr in product['attributes']:
-                text += f"  - {attr.get('name', '')}: {', '.join(attr.get('options', []))}\n"
+        if product.get('inventory_quantity'):
+            text += f"Stock: {product.get('inventory_quantity')} units\n"
+        
+        # Add variants
+        variants = product.get('variants', [])
+        if variants:
+            text += f"Available Variants:\n"
+            for variant in variants:
+                title = variant.get('title', 'Default')
+                price = variant.get('price', product.get('price', '0'))
+                sku = variant.get('sku', '')
+                stock = variant.get('inventory_quantity', 0)
+                
+                text += f"  - {title}"
+                if sku:
+                    text += f" (SKU: {sku})"
+                text += f": ${price}"
+                if stock:
+                    text += f" (Stock: {stock})"
+                text += "\n"
+                
+                # Add option values if available
+                option_values = variant.get('option_values', {})
+                if option_values:
+                    for opt_name, opt_value in option_values.items():
+                        text += f"      {opt_name}: {opt_value}\n"
         
         text += "\n---\n"
         text_content.append(text)
@@ -88,114 +104,101 @@ def products_to_text(products: list) -> str:
     return "\n".join(text_content)
 
 
-def train_from_woocommerce(client_id: str, api_url: str, consumer_key: str, consumer_secret: str):
+def train_from_woocommerce(client_id: str, api_url: str):
     """
-    Train AI chatbot from WooCommerce product catalog.
+    Train AI chatbot from WooCommerce products via your backend API.
     
     Args:
         client_id: Client identifier
-        api_url: WooCommerce store URL
-        consumer_key: WooCommerce consumer key
-        consumer_secret: WooCommerce consumer secret
+        api_url: Your backend API URL (e.g., http://your-backend.com)
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from WooCommerce")
+    print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Fetch all WooCommerce products
-    print(f"[1/4] Fetching WooCommerce products...")
-    products = fetch_woocommerce_products(api_url, consumer_key, consumer_secret)
+    # Step 1: Load client config
+    print(f"[1/5] Loading client configuration...")
+    config_manager = ClientConfig()
+    client_config = config_manager.get_config(client_id)
+    
+    if not client_config:
+        print(f"  ❌ Client '{client_id}' not found in config")
+        return False
+    
+    print(f"  ✓ Loaded config for {client_id}")
+    
+    # Step 2: Fetch products from API
+    print(f"\n[2/5] Fetching WooCommerce products from API...")
+    products = fetch_products_from_api(client_id, api_url)
     
     if not products:
-        print(f"❌ No products found in WooCommerce store")
+        print(f"  ❌ No products received from API")
         return False
     
     print(f"  ✓ Found {len(products)} products")
     
-    # Step 2: Convert to text for embedding
-    print(f"\n[2/4] Converting products to text for embedding...")
+    # Step 3: Convert to text
+    print(f"\n[3/5] Converting products to text...")
     text_content = products_to_text(products)
     print(f"  ✓ Generated {len(text_content)} characters of text")
     
-    # Step 3: Split into chunks
-    print(f"\n[3/4] Splitting into chunks...")
+    # Step 4: Split into chunks
+    print(f"\n[4/5] Splitting into chunks...")
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=200,
         length_function=len
     )
-    
     chunks = text_splitter.split_text(text_content)
     print(f"  ✓ Created {len(chunks)} chunks")
     
-    # Step 4: Create embeddings and store in vector DB
-    print(f"\n[4/4] Creating vector database...")
+    # Step 5: Create embeddings and train vector store
+    print(f"\n[5/5] Creating embeddings and training vector store...")
     
-    # Get AI model from config
-    config_manager = ClientConfig()
-    config = config_manager.get_config(client_id)
-    ai_model = config.get("ai_settings", {}).get("model", "openai")
-    
-    # Create vector store directory
-    vector_store_path = f"./data/clients/{client_id}/chroma_db"
-    os.makedirs(vector_store_path, exist_ok=True)
+    # Determine embedding model
+    embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
     
     try:
-        if ai_model == "openai":
-            api_key_env = os.getenv("OPENAI_API_KEY")
-            if not api_key_env:
-                print(f"❌ OPENAI_API_KEY not set")
-                return False
-            
-            embeddings = OpenAIEmbeddings(api_key=api_key_env)
-            print(f"  ✓ Using OpenAI embeddings")
+        if embedding_model == "gemini":
+            embeddings = GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",
+                google_api_key=os.getenv("GEMINI_API_KEY")
+            )
         else:
-            api_key_env = os.getenv("GEMINI_API_KEY")
-            if not api_key_env:
-                print(f"❌ GEMINI_API_KEY not set")
-                return False
-            
-            embeddings = GoogleGenerativeAIEmbeddings(google_api_key=api_key_env)
-            print(f"  ✓ Using Gemini embeddings")
+            embeddings = OpenAIEmbeddings(
+                api_key=os.getenv("OPENAI_API_KEY")
+            )
         
         # Create vector store
+        vector_store_path = f"data/clients/{client_id}/chroma_db"
         vector_store = Chroma.from_texts(
             texts=chunks,
             embedding=embeddings,
             persist_directory=vector_store_path
         )
         
-        print(f"  ✓ Vector store created: {vector_store_path}")
-        print(f"  ✓ Stored {len(chunks)} chunks in ChromaDB")
+        # Persist
+        vector_store.persist()
         
-        print(f"\n{'='*70}")
-        print(f"✅ Training complete!")
-        print(f"{'='*70}\n")
-        print(f"Summary:")
-        print(f"  • Products: {len(products)}")
-        print(f"  • Chunks: {len(chunks)}")
-        print(f"  • Vector Store: {vector_store_path}")
-        print(f"  • Model: {ai_model}")
+        print(f"  ✓ Training complete!")
+        print(f"  ✓ Vector store saved to: {vector_store_path}")
         
         return True
         
     except Exception as e:
-        print(f"❌ Error creating vector store: {e}")
-        import traceback
-        traceback.print_exc()
+        print(f"  ❌ Error training vector store: {e}")
         return False
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
-        print("Usage: python train_from_woocommerce.py <client_id> <api_url> <consumer_key> <consumer_secret>")
-        print("Example: python train_from_woocommerce.py acme_corp https://mystore.com ck_... cs_...")
+    if len(sys.argv) < 3:
+        print("Usage: python training/train_from_woocommerce.py <client_id> <api_url>")
+        print("Example: python training/train_from_woocommerce.py woo_client http://localhost:8000")
         sys.exit(1)
     
     client_id = sys.argv[1]
-    api_url = sys.argv[2]
-    consumer_key = sys.argv[3]
-    consumer_secret = sys.argv[4] if len(sys.argv) > 4 else ""
+    api_url = sys.argv[2].rstrip("/")
     
-    success = train_from_woocommerce(client_id, api_url, consumer_key, consumer_secret)
+    success = train_from_woocommerce(client_id, api_url)
     sys.exit(0 if success else 1)

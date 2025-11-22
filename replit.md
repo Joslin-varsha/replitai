@@ -9,6 +9,7 @@ This project is a Python-based agentic AI chatbot system designed to provide int
 - **Testing**: All tests performed on localhost:5000
 - **Excel format**: Simple Shopify-style one-row-per-variant format (NOT complex attribute calculations)
 - **Documentation**: Single comprehensive guide (COMPLETE_PROJECT_API_GUIDE.md)
+- **Training architecture**: **UNIFIED API APPROACH** - All platforms (Shopify, WooCommerce, Meta) call your backend API (not platform APIs directly)
 
 ## Project Architecture
 
@@ -19,17 +20,21 @@ This project is a Python-based agentic AI chatbot system designed to provide int
 ├── conversation_memory.py         # Conversation & order memory system
 ├── ecommerce_adapter.py           # Platform routing & search adapter
 ├── meta_ecommerce_adapter.py      # Meta database adapter for product search
+├── client_config.py               # Client configuration manager
+├── client_manager.py              # Client registry manager
+├── ai_agent.py                    # AI agent wrapper (OpenAI/Gemini)
+├── ecommerce_tools.py             # E-commerce tools utilities
 ├── requirements.txt               # Python dependencies
 └── replit.md                      # This file
 ```
 
-### Training Scripts
+### Training Scripts (Unified API Approach)
 ```
 training/
-├── train_from_shopify.py          # Shopify product training
-├── train_from_woocommerce.py      # WooCommerce product training
-├── train_from_meta.py             # Meta database product training
-└── train_from_excel.py            # Excel/CSV product training
+├── train_from_shopify.py          # Calls your backend API (not Shopify API)
+├── train_from_woocommerce.py      # Calls your backend API (not WooCommerce API)
+├── train_from_meta.py             # Calls your backend API (not Meta API)
+└── train_from_excel.py            # Excel/CSV file upload (no API needed)
 ```
 
 ### Infrastructure
@@ -46,12 +51,21 @@ training/
 
 ### Documentation
 ```
-└── COMPLETE_PROJECT_API_GUIDE.md  # MASTER GUIDE - All APIs, all platforms
+├── COMPLETE_PROJECT_API_GUIDE.md  # MASTER GUIDE - All APIs, all platforms
+├── API_CONTRACT.md                # Backend API contract (required implementation)
+└── PROJECT_STATUS.md              # Project status & verification
 ```
 
 ## System Architecture
 
-### Application Flow
+### New: Unified API Training Flow
+1. **Your Backend Server** syncs products from all platforms → stores in your database
+2. **Training Script** calls `GET /api/products?client_id=...&platform=...`
+3. **Your Backend API** returns products in standardized JSON format
+4. **Training Script** receives data → trains ChromaDB vector store
+5. **No platform API keys** needed in training scripts (kept on your backend only)
+
+### Application Flow (Chat)
 1. **Request** → FastAPI `/chat` endpoint
 2. **RAG Router** (chat_controller.py) classifies intent
 3. **Platform Router** (ecommerce_adapter.py) routes to correct platform
@@ -61,9 +75,9 @@ training/
 ### Supported Platforms
 | Platform | Training Script | Data Source | Order Creation | Status Tracking |
 |----------|-----------------|-------------|-----------------|-----------------|
-| **Shopify** | training/train_from_shopify.py | Shopify API | ✓ Shopify API | ✓ Shopify API |
-| **WooCommerce** | training/train_from_woocommerce.py | WooCommerce API | ✓ WooCommerce API | ✓ WooCommerce API |
-| **Meta Commerce** | training/train_from_meta.py | Meta MySQL DB | ✓ MySQL DB | ✓ SQLite Memory |
+| **Shopify** | training/train_from_shopify.py | Your Backend API | ✓ Shopify API | ✓ Shopify API |
+| **WooCommerce** | training/train_from_woocommerce.py | Your Backend API | ✓ WooCommerce API | ✓ WooCommerce API |
+| **Meta Commerce** | training/train_from_meta.py | Your Backend API | ✓ MySQL DB | ✓ SQLite Memory |
 | **Custom (Excel)** | training/train_from_excel.py | Excel/CSV File | ✓ SQLite DB | ✓ SQLite Memory |
 
 ### RAG System
@@ -74,11 +88,12 @@ training/
 - **Search**: Semantic similarity search + natural language understanding
 
 ### Key Design Decisions
-- **All platforms use RAG/trained data search** - NOT direct API calls
+- **Unified API training** - All platforms call YOUR backend API (not platform APIs directly)
 - **Single `/chat` endpoint** - Handles all query types via intent classification
 - **Multi-client isolation** - Separate vector stores per client
 - **Agentic AI** - Single agent with integrated tool-calling for orders/tracking
 - **Multi-item selection** - Customers can select 2-3 products with variants
+- **No API keys in training scripts** - All credentials stay on your backend server
 
 ## API Usage
 
@@ -158,29 +173,59 @@ export GEMINI_API_KEY=AI...
 }
 ```
 
-### 4. Train Data (Choose One Platform)
+### 4. Implement Your Backend API
+**See `API_CONTRACT.md` for complete specification**
+
+Your backend must expose:
+```
+GET /api/products?client_id={client_id}&platform={platform}
+```
+
+Returns standardized product JSON with fields: id, name, price, description, sku, variants, etc.
+
+### 5. Train Data (New Unified Approach)
 ```bash
-# Shopify
-python training/train_from_shopify.py shopify_client myshop api_key
+# Shopify - calls YOUR backend API
+python training/train_from_shopify.py shopify_client http://your-backend.com
 
-# WooCommerce
-python training/train_from_woocommerce.py woo_client https://store.com/wp-json/wc/v3 key secret
+# WooCommerce - calls YOUR backend API
+python training/train_from_woocommerce.py woo_client http://your-backend.com
 
-# Meta (requires sync first)
-curl "http://localhost:8001/meta.php?action=sync"
-python training/train_from_meta.py meta_client
+# Meta - calls YOUR backend API
+python training/train_from_meta.py meta_client http://your-backend.com
 
-# Excel
+# Excel - file upload (no API needed)
 # Place file at: data/clients/excel_client/products.xlsx
 python training/train_from_excel.py excel_client
 ```
 
-### 5. Start Server
+### 6. Start Server
 ```bash
 python api.py
 ```
 
 Server runs at `http://localhost:5000`
+
+## Training Architecture Changes (New)
+
+### OLD Approach (Removed)
+- Training scripts called platform APIs directly (Shopify, WooCommerce, Meta)
+- Required platform API keys in training scripts
+- Hardcoded API credentials in code
+
+### NEW Approach (Current)
+- Your backend server syncs all platform data to its database
+- Training scripts call YOUR backend API only
+- Your backend API returns standardized JSON format
+- Training scripts never see platform API keys
+- Single unified training flow for all platforms
+
+**Benefits:**
+- ✅ No platform API credentials in training scripts
+- ✅ Single training flow for all platforms
+- ✅ Flexible backend - you control data source
+- ✅ Easy to add new platforms or data sources
+- ✅ Your server acts as data aggregation layer
 
 ## Query Types
 
@@ -246,7 +291,16 @@ Server runs at `http://localhost:5000`
 
 ## Documentation
 
-**See COMPLETE_PROJECT_API_GUIDE.md for:**
+### API Implementation Guide
+**See `API_CONTRACT.md` for:**
+- ✅ API request format (query parameters)
+- ✅ API response format (JSON structure)
+- ✅ Field descriptions (required vs optional)
+- ✅ Example PHP implementation
+- ✅ Usage examples with cURL
+
+### Complete Chat API
+**See `COMPLETE_PROJECT_API_GUIDE.md` for:**
 - Complete API reference for all 4 platforms
 - Step-by-step workflows with JSON examples
 - cURL request examples
@@ -268,8 +322,8 @@ Server runs at `http://localhost:5000`
 ### External Services (Optional)
 - **OpenAI API** - GPT models
 - **Google Gemini API** - Gemini models
-- **Shopify API** - Shopify integration
-- **WooCommerce API** - WooCommerce integration
+- **Shopify API** - Shopify integration (on your backend only)
+- **WooCommerce API** - WooCommerce integration (on your backend only)
 
 ## Project Status
 
@@ -282,18 +336,31 @@ Server runs at `http://localhost:5000`
 - Order status tracking
 - Agentic AI with multi-item selection
 
+✅ **Unified API Training Architecture**
+- Training scripts call your backend API (not platform APIs)
+- Standardized product data format
+- No platform credentials in training code
+- Flexible data source handling
+
 ✅ **Clean Project Structure**
 - 53 redundant files removed
 - Single API guide document (COMPLETE_PROJECT_API_GUIDE.md)
+- API contract document (API_CONTRACT.md)
 - Organized core files, training scripts, infrastructure
+- All imports verified working
 
 ## Next Steps
 
-1. **Test locally**: Run `python api.py` and test with cURL
-2. **Deploy**: Use WhatsApp Business API webhook integration
-3. **Scale**: Add more clients via `data/client_configs.json`
-4. **Monitor**: Check `data/conversations.db` for user sessions
+1. **Implement Backend API** - Follow `API_CONTRACT.md` to build your `/api/products` endpoint
+2. **Test locally**: Run `python api.py` and train with `python training/train_from_meta.py meta_client http://your-backend`
+3. **Deploy**: Use WhatsApp Business API webhook integration
+4. **Scale**: Add more clients via `data/client_configs.json`
+5. **Monitor**: Check `data/conversations.db` for user sessions
 
 ## Support
 
-For complete API documentation, see **COMPLETE_PROJECT_API_GUIDE.md** - contains all endpoints, requests, responses, and examples for all 4 platforms.
+For complete information, see:
+- **API_CONTRACT.md** - How to implement your backend API
+- **COMPLETE_PROJECT_API_GUIDE.md** - Chat API endpoints and examples
+- **PROJECT_STATUS.md** - Current verification status
+
