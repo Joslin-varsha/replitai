@@ -23,11 +23,11 @@ This is an **enterprise-ready SaaS chatbot** designed to serve **250+ customers*
 ├── chat_controller.py             # RAG router + agentic AI core
 ├── conversation_memory.py         # Per-client SQLite persistence
 ├── client_config.py               # Client configuration manager
-├── client_manager.py              # Client registry manager
+├── client_manager.py              # Client registry + platform/credentials
 ├── ai_agent.py                    # AI agent wrapper (OpenAI/Gemini)
 ├── ecommerce_tools.py             # E-commerce tools utilities
 ├── ecommerce_adapter.py           # Platform routing & search adapter
-├── manage_clients.py              # CLI tool to pre-register clients
+├── manage_clients.py              # CLI tool to pre-register clients WITH platform tracking
 ├── requirements.txt               # Python dependencies
 └── replit.md                      # This file
 ```
@@ -75,12 +75,17 @@ training/
 
 ### ✅ Two Ways to Create Clients
 
-**Option 1: Pre-Register (Recommended for SaaS)**
+**Option 1: Pre-Register WITH Platform & Credentials (RECOMMENDED for SaaS)**
+```bash
+python manage_clients.py add-with-creds shopify1 "My Store" "https://mystore.myshopify.com" "+1-555-0100" shopify openai '{"store_url":"https://mystore.myshopify.com","access_token":"shppa_..."}'
+```
+
+**Option 2: Pre-Register WITHOUT Credentials (Add Later)**
 ```bash
 python manage_clients.py add walmart "Walmart Store" "https://walmart.com" "+1-555-0100" openai
 ```
 
-**Option 2: Auto-Create (Simple)**
+**Option 3: Auto-Create (Simple)**
 ```bash
 curl -X POST http://localhost:5000/chat \
   -d '{"client_id":"newstore","user_id":"+1-555-0123","message":"hello"}'
@@ -150,17 +155,28 @@ export OPENAI_API_KEY=sk-...
 export GEMINI_API_KEY=AI...
 ```
 
-### 3. Create Clients (Optional - or use auto-creation)
+### 3. Create Clients WITH Platform & Credentials
 
-**Option A: Pre-register clients**
+**Create Shopify Client:**
 ```bash
-python manage_clients.py add walmart "Walmart" "https://walmart.com" "+1-555-0100"
-python manage_clients.py add target "Target" "https://target.com" "+1-555-0200"
+python manage_clients.py add-with-creds shopify1 "My Store" "https://mystore.myshopify.com" "+1-555-0100" shopify openai '{"store_url":"https://mystore.myshopify.com","access_token":"shppa_..."}'
 ```
 
-**Option B: Auto-create on first request**
-- Just send first chat request with any client_id
-- System creates database automatically
+**Create WooCommerce Client:**
+```bash
+python manage_clients.py add-with-creds woo1 "My Store" "https://mystore.com" "+1-555-0100" woocommerce openai '{"site_url":"https://mystore.com","consumer_key":"ck_...","consumer_secret":"cs_..."}'
+```
+
+**Create Meta Client:**
+```bash
+python manage_clients.py add-with-creds meta1 "My Store" "https://meta.com" "+1-555-0100" meta openai '{"access_token":"...","catalog_id":"..."}'
+```
+
+**Create Custom Client:**
+```bash
+python manage_clients.py add custom1 "My Store" "https://mystore.com" "+1-555-0100" custom openai
+# Then place products.xlsx in data/clients/custom1/
+```
 
 ### 4. Start Server
 ```bash
@@ -169,9 +185,14 @@ python api.py
 
 Server runs at `http://localhost:5000`
 
-### 5. Train Data (Optional for product search)
+### 5. Train Data
+Credentials are automatically loaded from client registry:
+
 ```bash
-python training/train_from_meta.py walmart http://your-backend.com
+python training/train_from_shopify.py shopify1
+python training/train_from_woocommerce.py woo1
+python training/train_from_meta.py meta1
+python training/train_from_excel.py custom1
 ```
 
 ## Database Details
@@ -357,10 +378,13 @@ curl -X DELETE http://localhost:5000/chat/walmart/+1-555-0123
 ## Support
 
 For complete information, see:
+- **PLATFORM_AND_CREDENTIALS.md** - Platform tracking & credential storage
 - **PER_CLIENT_DATABASE_GUIDE.md** - Complete database & client reference
 - **COMPLETE_PROJECT_API_GUIDE.md** - Full API endpoints and examples
 - **SAAS_QUICK_START.md** - Quick overview
 - **CLIENT_AND_DATABASE_SETUP.md** - Client creation options
+- **TRAINING_GUIDE.md** - How to train clients
+- **COMMANDS_TO_RUN_LOCALLY.md** - Exact commands for your PC
 
 ---
 

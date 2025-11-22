@@ -51,7 +51,9 @@ class ClientManager:
         name: str,
         website_url: str,
         whatsapp_number: str,
-        ai_model: str = "openai"
+        ai_model: str = "openai",
+        platform: str = None,
+        platform_credentials: Dict[str, str] = None
     ) -> bool:
         """Add a new client to registry.
         
@@ -61,6 +63,12 @@ class ClientManager:
             website_url: Client's website
             whatsapp_number: Contact number
             ai_model: AI model to use ("openai" or "gemini")
+            platform: Platform type ("shopify", "woocommerce", "meta", "custom", etc.)
+            platform_credentials: Platform-specific credentials (dict)
+                - Shopify: {"store_url": "...", "access_token": "..."}
+                - WooCommerce: {"site_url": "...", "consumer_key": "...", "consumer_secret": "..."}
+                - Meta: {"access_token": "...", "catalog_id": "..."}
+                - Custom: {"excel_url": "..."} or empty for auto-discovery
         
         Returns:
             True if successful, False otherwise
@@ -75,6 +83,8 @@ class ClientManager:
                 "website_url": website_url,
                 "whatsapp_number": whatsapp_number,
                 "ai_model": ai_model,
+                "platform": platform,
+                "platform_credentials": platform_credentials or {},
                 "created_at": datetime.now().isoformat(),
                 "last_crawled": None,
                 "database_path": f"data/clients/{client_id}/conversations.db"
