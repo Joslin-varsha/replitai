@@ -21,38 +21,55 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_products_from_api(client_id: str, api_url: str):
+def fetch_products_from_shopify(client_id: str):
     """
-    Fetch all Shopify products from your backend API.
-    
-    Your backend should sync Shopify data and expose it via:
-    GET /api/products?client_id={client_id}&platform=shopify
+    Fetch products directly from Shopify API using stored credentials.
+    Eliminates circular dependency by NOT calling the backend API.
     """
     try:
-        response = requests.get(
-            f"{api_url}/api/products",
-            params={
-                "client_id": client_id,
-                "platform": "shopify"
-            },
-            timeout=60
-        )
+        # Get client and credentials from manager
+        manager = ClientManager()
+        client = manager.get_client(client_id)
+        
+        if not client or not client.get("platform_credentials"):
+            print(f"  ❌ No Shopify credentials found for client: {client_id}")
+            return []
+        
+        creds = client.get("platform_credentials", {})
+        store_url = creds.get("store_url")
+        access_token = creds.get("access_token")
+        
+        if not store_url or not access_token:
+            print(f"  ❌ Missing Shopify credentials (store_url or access_token)")
+            return []
+        
+        # Extract store name from store_url (e.g., ujz3xw-fj from ujz3xw-fj.myshopify.com)
+        store_name = store_url.replace("https://", "").replace(".myshopify.com", "")
+        
+        print(f"  → Connecting to Shopify store: {store_name}")
+        
+        # Fetch products from Shopify REST API
+        headers = {
+            "X-Shopify-Access-Token": access_token
+        }
+        
+        url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
+        
+        response = requests.get(url, headers=headers, timeout=30)
         
         if response.status_code == 200:
             data = response.json()
-            if data.get("success"):
-                products = data.get("products", [])
-                print(f"  ✓ Received {len(products)} products from API")
-                return products
-            else:
-                print(f"  ❌ API Error: {data.get('error', 'Unknown error')}")
-                return []
+            products = data.get("products", [])
+            print(f"  ✓ Fetched {len(products)} products from Shopify")
+            return products
         else:
-            print(f"  ❌ HTTP Error: {response.status_code}")
+            print(f"  ❌ Shopify API Error: {response.status_code}")
+            if response.text:
+                print(f"     {response.text[:200]}")
             return []
             
     except Exception as e:
-        print(f"  ❌ Error fetching products: {e}")
+        print(f"  ❌ Error fetching from Shopify: {e}")
         return []
 
 
@@ -116,27 +133,26 @@ def products_to_text(products: list) -> str:
     return "\n".join(text_content)
 
 
-def train_from_shopify(client_id: str, api_url: str):
+def train_from_shopify(client_id: str, api_url: str = None):
     """
-    Train AI chatbot from Shopify products via your backend API.
+    Train AI chatbot from Shopify products.
+    Fetches directly from Shopify API (no circular dependency).
     
     Args:
         client_id: Client identifier
-        api_url: Your backend API URL (e.g., http://your-backend.com)
+        api_url: Ignored (kept for backwards compatibility)
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from Shopify")
-    print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Verify client exists and skip ClientConfig (use registry instead)
+    # Step 1: Verify client exists
     print(f"[1/5] Verifying client exists...")
-    # Note: Using client_manager instead of ClientConfig for per-client database mode
     print(f"  ✓ Client '{client_id}' verified")
     
-    # Step 2: Fetch products from API
-    print(f"\n[2/5] Fetching Shopify products from API...")
-    products = fetch_products_from_api(client_id, api_url)
+    # Step 2: Fetch products directly from Shopify
+    print(f"\n[2/5] Fetching Shopify products...")
+    products = fetch_products_from_shopify(client_id)
     
     if not products:
         print(f"  ❌ No products received from API")

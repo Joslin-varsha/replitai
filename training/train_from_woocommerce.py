@@ -21,38 +21,53 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_products_from_api(client_id: str, api_url: str):
+def fetch_products_from_woocommerce(client_id: str):
     """
-    Fetch all WooCommerce products from your backend API.
-    
-    Your backend should sync WooCommerce data and expose it via:
-    GET /api/products?client_id={client_id}&platform=woocommerce
+    Fetch products directly from WooCommerce API using stored credentials.
+    Eliminates circular dependency by NOT calling the backend API.
     """
     try:
+        # Get client and credentials from manager
+        manager = ClientManager()
+        client = manager.get_client(client_id)
+        
+        if not client or not client.get("platform_credentials"):
+            print(f"  ❌ No WooCommerce credentials found for client: {client_id}")
+            return []
+        
+        creds = client.get("platform_credentials", {})
+        site_url = creds.get("site_url")
+        consumer_key = creds.get("consumer_key")
+        consumer_secret = creds.get("consumer_secret")
+        
+        if not site_url or not consumer_key or not consumer_secret:
+            print(f"  ❌ Missing WooCommerce credentials (site_url, consumer_key, or consumer_secret)")
+            return []
+        
+        site_url = site_url.rstrip("/")
+        print(f"  → Connecting to WooCommerce site: {site_url}")
+        
+        # Fetch products from WooCommerce REST API
+        url = f"{site_url}/wp-json/wc/v3/products"
+        
         response = requests.get(
-            f"{api_url}/api/products",
-            params={
-                "client_id": client_id,
-                "platform": "woocommerce"
-            },
-            timeout=60
+            url,
+            auth=(consumer_key, consumer_secret),
+            timeout=30
         )
         
         if response.status_code == 200:
-            data = response.json()
-            if data.get("success"):
-                products = data.get("products", [])
-                print(f"  ✓ Received {len(products)} products from API")
-                return products
-            else:
-                print(f"  ❌ API Error: {data.get('error', 'Unknown error')}")
-                return []
+            products = response.json()
+            print(f"  ✓ Fetched {len(products)} products from WooCommerce")
+            return products
         else:
-            print(f"  ❌ HTTP Error: {response.status_code}")
+            print(f"  ❌ WooCommerce API Error: {response.status_code}")
+            if response.text:
+                print(f"     {response.text[:200]}")
             return []
             
     except Exception as e:
-        print(f"  ❌ Error fetching products: {e}")
+        print(f"  ❌ Error fetching from WooCommerce: {e}")
         return []
 
 
@@ -109,27 +124,26 @@ def products_to_text(products: list) -> str:
     return "\n".join(text_content)
 
 
-def train_from_woocommerce(client_id: str, api_url: str):
+def train_from_woocommerce(client_id: str, api_url: str = None):
     """
-    Train AI chatbot from WooCommerce products via your backend API.
+    Train AI chatbot from WooCommerce products.
+    Fetches directly from WooCommerce API (no circular dependency).
     
     Args:
         client_id: Client identifier
-        api_url: Your backend API URL (e.g., http://your-backend.com)
+        api_url: Ignored (kept for backwards compatibility)
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from WooCommerce")
-    print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Verify client exists and skip ClientConfig (use registry instead)
+    # Step 1: Verify client exists
     print(f"[1/5] Verifying client exists...")
-    # Note: Using client_manager instead of ClientConfig for per-client database mode
     print(f"  ✓ Client '{client_id}' verified")
     
-    # Step 2: Fetch products from API
-    print(f"\n[2/5] Fetching WooCommerce products from API...")
-    products = fetch_products_from_api(client_id, api_url)
+    # Step 2: Fetch products directly from WooCommerce
+    print(f"\n[2/5] Fetching WooCommerce products...")
+    products = fetch_products_from_woocommerce(client_id)
     
     if not products:
         print(f"  ❌ No products received from API")
