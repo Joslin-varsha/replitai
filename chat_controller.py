@@ -48,7 +48,7 @@ class ChatController:
             conversation_id = context["conversation_id"]
             
             # Check if user is selecting from pending products
-            pending_products = self.memory.get_pending_products(conversation_id)
+            pending_products = self.memory.get_pending_products(conversation_id, client_id=client_id)
             if pending_products:
                 selection_result = self._handle_product_selection(
                     conversation_id, message, pending_products
@@ -57,7 +57,7 @@ class ChatController:
                     return selection_result
             
             # Save user message
-            self.memory.add_message(conversation_id, "user", message)
+            self.memory.add_message(conversation_id, "user", message, client_id=client_id)
             
             # Get client configuration
             config = self.config_manager.get_config(client_id)
@@ -82,7 +82,8 @@ class ChatController:
                 metadata={
                     "tools_used": response.get("tools_used", []),
                     "sources": response.get("sources", [])
-                }
+                },
+                client_id=client_id
             )
             
             return {
@@ -125,7 +126,7 @@ class ChatController:
         
         # Get OpenAI function calling (Gemini also supports it)
         if ai_model == "openai":
-            response = self._call_openai_with_tools(messages, tools, temperature, conversation_id)
+            response = self._call_openai_with_tools(messages, tools, temperature, conversation_id, client_id)
         else:
             response = self._call_gemini_with_tools(messages, tools, temperature)
         
@@ -136,7 +137,8 @@ class ChatController:
                 tool_call["name"],
                 tool_call["arguments"],
                 tool_call["result"],
-                tool_call.get("success", True)
+                tool_call.get("success", True),
+                client_id=client_id
             )
         
         return response
@@ -146,7 +148,8 @@ class ChatController:
         messages: List[Dict],
         tools: EcommerceTools,
         temperature: float,
-        conversation_id: Optional[int] = None
+        conversation_id: Optional[int] = None,
+        client_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """Call OpenAI with function calling."""
         from langchain_openai import ChatOpenAI
@@ -331,7 +334,7 @@ Always be helpful, professional, patient, and conversational."""
                         "description": product.get("description", ""),
                         "sku": product.get("sku", "")
                     })
-                self.memory.store_pending_products(conversation_id, stored_products)
+                self.memory.store_pending_products(conversation_id, stored_products, client_id=client_id)
         
         return {
             "answer": final_answer,
@@ -437,7 +440,7 @@ Always be helpful, professional, patient, and conversational."""
                     else:
                         # Invalid selection found
                         response_text = f"Invalid selection: {sel_num}. Please choose numbers between 1 and {len(pending_products)}."
-                        self.memory.add_message(conversation_id, "user", message)
+                        self.memory.add_message(conversation_id, "user", message, client_id=client_id)
                         self.memory.add_message(conversation_id, "assistant", response_text)
                         return {
                             "success": True,
@@ -449,10 +452,10 @@ Always be helpful, professional, patient, and conversational."""
                 
                 if selected_products:
                     # Clear pending products
-                    self.memory.clear_pending_products(conversation_id)
+                    self.memory.clear_pending_products(conversation_id, client_id=client_id)
                     
                     # Save selection message
-                    self.memory.add_message(conversation_id, "user", message)
+                    self.memory.add_message(conversation_id, "user", message, client_id=client_id)
                     
                     # Create confirmation response for multiple products
                     response_text = f"Great! You selected {len(selected_products)} products:\n\n"
@@ -493,10 +496,10 @@ Always be helpful, professional, patient, and conversational."""
                 selected_product = pending_products[selection_num - 1]
                 
                 # Clear pending products
-                self.memory.clear_pending_products(conversation_id)
+                self.memory.clear_pending_products(conversation_id, client_id=client_id)
                 
                 # Save selection message
-                self.memory.add_message(conversation_id, "user", message)
+                self.memory.add_message(conversation_id, "user", message, client_id=client_id)
                 
                 # Create confirmation response
                 response_text = f"Great choice! You selected:\n\n"
@@ -530,8 +533,8 @@ Always be helpful, professional, patient, and conversational."""
         # Check if message matches product title
         for idx, product in enumerate(pending_products):
             if message_lower in product['title'].lower():
-                self.memory.clear_pending_products(conversation_id)
-                self.memory.add_message(conversation_id, "user", message)
+                self.memory.clear_pending_products(conversation_id, client_id=client_id)
+                self.memory.add_message(conversation_id, "user", message, client_id=client_id)
                 
                 response_text = f"Great choice! You selected:\n\n"
                 response_text += f"📦 {product['title']}"
@@ -558,7 +561,7 @@ Always be helpful, professional, patient, and conversational."""
         
         # If no match, ask for clarification
         response_text = "I didn't quite catch that. Please reply with the number (1, 2, 3, etc.) of the product you'd like."
-        self.memory.add_message(conversation_id, "user", message)
+        self.memory.add_message(conversation_id, "user", message, client_id=client_id)
         self.memory.add_message(conversation_id, "assistant", response_text)
         
         return {
