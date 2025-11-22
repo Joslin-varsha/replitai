@@ -465,9 +465,14 @@ Always be helpful, professional, patient, and conversational."""
             return None
         
         ai_model = client_info.get("ai_model", "openai")
-        vector_store_path = client_info.get("vector_store_path")
         
-        if not vector_store_path or not os.path.exists(os.path.join(vector_store_path, "chroma.sqlite3")):
+        # Auto-detect vector store path
+        vector_store_path = client_info.get("vector_store_path")
+        if not vector_store_path:
+            vector_store_path = f"data/clients/{client_id}/chroma_db"
+        
+        # Check if vector store exists
+        if not os.path.exists(vector_store_path):
             return None
         
         if ai_model == "openai":
