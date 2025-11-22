@@ -6,6 +6,10 @@ Calls your backend API to fetch Meta products (from your synced database)
 import sys
 import os
 import requests
+
+# Add parent directory to path to import modules from root
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
