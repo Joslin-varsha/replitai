@@ -4,7 +4,7 @@ Multi-tenant system with complete data isolation
 Just send: client_id, user_id, message → Get response
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
@@ -283,26 +283,46 @@ async def chat(request: ChatRequest) -> ChatResponse:
         )
 
 
+def _run_training(client_id: str, platform: str, api_url: str):
+    """Background task: Run training without blocking API."""
+    try:
+        if platform == "shopify":
+            from train_from_shopify import train_from_shopify
+            train_from_shopify(client_id, api_url)
+        elif platform == "woocommerce":
+            from train_from_woocommerce import train_from_woocommerce
+            train_from_woocommerce(client_id, api_url)
+        elif platform == "meta":
+            from train_from_meta import train_from_meta
+            train_from_meta(client_id, api_url)
+        elif platform == "custom":
+            from train_from_excel import train_from_excel
+            train_from_excel(client_id)
+    except Exception as e:
+        print(f"❌ Background training error for {client_id}: {e}")
+
+
 @app.post("/train/{client_id}", response_model=TrainResponse)
-async def train_client(client_id: str, api_url: str = "http://localhost:5000") -> TrainResponse:
+async def train_client(client_id: str, background_tasks: BackgroundTasks, api_url: str = "http://localhost:5000") -> TrainResponse:
     """
-    Train AI for a specific client.
+    Train AI for a specific client (runs in background).
     
     Automatically detects platform and trains using appropriate method.
+    Training runs in the background - the API returns immediately.
     
     Parameters:
     - client_id: Client identifier (e.g., "shopify_store_1")
     - api_url: Backend API URL (defaults to http://localhost:5000)
     
     Returns:
-    - success: True/False
+    - success: True (training started in background)
     - platform: Detected platform
     - message: Status message
     
     Example:
     POST http://localhost:5000/train/shopify_store_1
     
-    Triggers training for shopify_store_1 using its platform (shopify)
+    Returns immediately while training runs in background
     """
     try:
         # Get client from registry
@@ -324,54 +344,15 @@ async def train_client(client_id: str, api_url: str = "http://localhost:5000") -
                 error=f"Client '{client_id}' has no platform configured"
             )
         
-        # Import and call appropriate training function
-        try:
-            if platform == "shopify":
-                from train_from_shopify import train_from_shopify
-                success = train_from_shopify(client_id, api_url)
-                
-            elif platform == "woocommerce":
-                from train_from_woocommerce import train_from_woocommerce
-                success = train_from_woocommerce(client_id, api_url)
-                
-            elif platform == "meta":
-                from train_from_meta import train_from_meta
-                success = train_from_meta(client_id, api_url)
-                
-            elif platform == "custom":
-                from train_from_excel import train_from_excel
-                success = train_from_excel(client_id)
-                
-            else:
-                return TrainResponse(
-                    success=False,
-                    client_id=client_id,
-                    platform=platform,
-                    error=f"Unknown platform: {platform}"
-                )
-            
-            if success:
-                return TrainResponse(
-                    success=True,
-                    client_id=client_id,
-                    platform=platform,
-                    message=f"Training completed successfully for {client_id} ({platform})"
-                )
-            else:
-                return TrainResponse(
-                    success=False,
-                    client_id=client_id,
-                    platform=platform,
-                    error=f"Training failed for {client_id}"
-                )
+        # Add training as background task - returns immediately!
+        background_tasks.add_task(_run_training, client_id, platform, api_url)
         
-        except Exception as e:
-            return TrainResponse(
-                success=False,
-                client_id=client_id,
-                platform=platform,
-                error=f"Training error: {str(e)}"
-            )
+        return TrainResponse(
+            success=True,
+            client_id=client_id,
+            platform=platform,
+            message=f"Training started for {client_id} ({platform}). Check /clients to see progress."
+        )
     
     except Exception as e:
         return TrainResponse(
