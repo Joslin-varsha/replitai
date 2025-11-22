@@ -8,10 +8,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
+import sys
 from dotenv import load_dotenv
 
 from chat_controller import ChatController
 from client_manager import ClientManager
+
+# Add training scripts to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'training'))
 
 load_dotenv()
 
@@ -68,6 +72,15 @@ class ChatResponse(BaseModel):
     error: Optional[str] = None
 
 
+class TrainResponse(BaseModel):
+    """Response when training a client."""
+    success: bool
+    client_id: str = ""
+    platform: Optional[str] = None
+    message: str = ""
+    error: Optional[str] = None
+
+
 @app.get("/")
 async def root():
     """API status - SaaS Ready."""
@@ -78,6 +91,7 @@ async def root():
         "endpoints": {
             "POST /client/create": "Create new client with platform & credentials",
             "GET /clients": "List all registered clients",
+            "POST /train/{client_id}": "Train AI for a client",
             "POST /chat": "Send chat message"
         },
         "data_isolation": "multi-tenant with complete client/user isolation"
@@ -266,6 +280,104 @@ async def chat(request: ChatRequest) -> ChatResponse:
             success=False,
             answer="I'm sorry, I encountered an error. Please try again.",
             error=str(e)
+        )
+
+
+@app.post("/train/{client_id}", response_model=TrainResponse)
+async def train_client(client_id: str, api_url: str = "http://localhost:5000") -> TrainResponse:
+    """
+    Train AI for a specific client.
+    
+    Automatically detects platform and trains using appropriate method.
+    
+    Parameters:
+    - client_id: Client identifier (e.g., "shopify_store_1")
+    - api_url: Backend API URL (defaults to http://localhost:5000)
+    
+    Returns:
+    - success: True/False
+    - platform: Detected platform
+    - message: Status message
+    
+    Example:
+    POST http://localhost:5000/train/shopify_store_1
+    
+    Triggers training for shopify_store_1 using its platform (shopify)
+    """
+    try:
+        # Get client from registry
+        client = client_manager.get_client(client_id)
+        
+        if not client:
+            return TrainResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' not found"
+            )
+        
+        platform = client.get("platform")
+        
+        if not platform:
+            return TrainResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' has no platform configured"
+            )
+        
+        # Import and call appropriate training function
+        try:
+            if platform == "shopify":
+                from train_from_shopify import train_from_shopify
+                success = train_from_shopify(client_id, api_url)
+                
+            elif platform == "woocommerce":
+                from train_from_woocommerce import train_from_woocommerce
+                success = train_from_woocommerce(client_id, api_url)
+                
+            elif platform == "meta":
+                from train_from_meta import train_from_meta
+                success = train_from_meta(client_id, api_url)
+                
+            elif platform == "custom":
+                from train_from_excel import train_from_excel
+                success = train_from_excel(client_id)
+                
+            else:
+                return TrainResponse(
+                    success=False,
+                    client_id=client_id,
+                    platform=platform,
+                    error=f"Unknown platform: {platform}"
+                )
+            
+            if success:
+                return TrainResponse(
+                    success=True,
+                    client_id=client_id,
+                    platform=platform,
+                    message=f"Training completed successfully for {client_id} ({platform})"
+                )
+            else:
+                return TrainResponse(
+                    success=False,
+                    client_id=client_id,
+                    platform=platform,
+                    error=f"Training failed for {client_id}"
+                )
+        
+        except Exception as e:
+            return TrainResponse(
+                success=False,
+                client_id=client_id,
+                platform=platform,
+                error=f"Training error: {str(e)}"
+            )
+    
+    except Exception as e:
+        return TrainResponse(
+            success=False,
+            client_id=client_id,
+            error=f"Error: {str(e)}"
         )
 
 
