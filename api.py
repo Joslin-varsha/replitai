@@ -1,162 +1,72 @@
 """
-AI Query API - Agentic AI with Memory & Function Calling
+WhatsApp AI Chatbot API - Simple & Easy
+Just send: client_id, user_id, message → Get response
+No configuration needed!
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import os
 from dotenv import load_dotenv
 
-from client_manager import ClientManager
-from ai_agent import OpenAIAgent, GeminiAgent
 from chat_controller import ChatController
 
 load_dotenv()
 
-app = FastAPI(title="AI Query API", version="3.0.0")
-
-client_manager = ClientManager()
-ai_agents = {}
+app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
 chat_controller = ChatController()
 
 
-class QueryRequest(BaseModel):
-    """Request model for AI queries."""
-    client_id: str
-    question: str
-
-
-class QueryResponse(BaseModel):
-    """Response model with AI answer."""
-    success: bool
-    client_id: str
-    question: str
-    answer: str
-    sources: list
-    error: Optional[str] = None
-
-
 class ChatRequest(BaseModel):
-    """Request model for chat with memory."""
-    client_id: str
-    user_id: str
-    message: str
+    """Simple chat request."""
+    client_id: str        # Your store/business ID (e.g., "myshop")
+    user_id: str          # WhatsApp/customer ID (e.g., "+1234567890")
+    message: str          # Customer message
 
 
 class ChatResponse(BaseModel):
-    """Response model for chat."""
+    """Chat response."""
     success: bool
     answer: str
-    tools_used: List[Dict] = []
     sources: List[Dict] = []
-    conversation_id: Optional[int] = None
     error: Optional[str] = None
 
 
 @app.get("/")
 async def root():
-    """API status."""
+    """API status - that's it!"""
     return {
-        "name": "AI Query API - Agentic",
+        "name": "WhatsApp AI Chatbot",
         "version": "3.0.0",
         "status": "running",
-        "features": ["conversation_memory", "function_calling", "ecommerce_tools"],
-        "clients": len(client_manager.list_clients())
-    }
-
-
-@app.post("/query", response_model=QueryResponse)
-async def query_ai(request: QueryRequest) -> QueryResponse:
-    """Query AI agent for a specific client."""
-    try:
-        client_info = client_manager.get_client(request.client_id)
-        
-        if not client_info:
-            return QueryResponse(
-                success=False,
-                client_id=request.client_id,
-                question=request.question,
-                answer="",
-                sources=[],
-                error=f"Client '{request.client_id}' not found"
-            )
-        
-        if request.client_id not in ai_agents:
-            ai_agents[request.client_id] = _load_agent_for_client(request.client_id, client_info)
-        
-        agent = ai_agents[request.client_id]
-        
-        if not agent:
-            return QueryResponse(
-                success=False,
-                client_id=request.client_id,
-                question=request.question,
-                answer="",
-                sources=[],
-                error="AI agent not trained. Run: python train_client.py " + request.client_id
-            )
-        
-        result = agent.answer_question(request.question)
-        
-        return QueryResponse(
-            success=True,
-            client_id=request.client_id,
-            question=request.question,
-            answer=result["answer"],
-            sources=result["sources"]
-        )
-        
-    except Exception as e:
-        return QueryResponse(
-            success=False,
-            client_id=request.client_id,
-            question=request.question,
-            answer="",
-            sources=[],
-            error=str(e)
-        )
-
-
-@app.get("/clients")
-async def list_clients():
-    """List all clients."""
-    return {
-        "success": True,
-        "clients": client_manager.list_clients()
-    }
-
-
-@app.get("/client/{client_id}")
-async def get_client(client_id: str):
-    """Get specific client info."""
-    client_info = client_manager.get_client(client_id)
-    
-    if not client_info:
-        raise HTTPException(status_code=404, detail="Client not found")
-    
-    return {
-        "success": True,
-        "client": client_info
+        "how_to_use": "POST /chat with {client_id, user_id, message}"
     }
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
     """
-    Conversational endpoint with memory and function calling.
+    Main Chat API - One endpoint that handles everything!
     
-    This is the main agentic AI endpoint that:
-    - Remembers conversation history
-    - Can call e-commerce tools (order tracking, product search)
-    - Provides contextual responses
+    Just send:
+    - client_id: Your business/store ID
+    - user_id: Customer/WhatsApp ID  
+    - message: Customer message
+    
+    Get back:
+    - AI response with conversation memory
+    - Product search results (if asked about products)
+    - Order status (if asked about orders)
     
     Example:
     {
-        "client_id": "demo",
-        "user_id": "+1234567890",
-        "message": "What's the status of my order #12345?"
+      "client_id": "myshop",
+      "user_id": "+1234567890",
+      "message": "Do you have Batman shirts?"
     }
+    
+    No setup needed! Just start chatting!
     """
     try:
         result = chat_controller.chat(
@@ -169,9 +79,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
             return ChatResponse(
                 success=True,
                 answer=result["answer"],
-                tools_used=result.get("tools_used", []),
-                sources=result.get("sources", []),
-                conversation_id=result.get("conversation_id")
+                sources=result.get("sources", [])
             )
         else:
             return ChatResponse(
@@ -183,7 +91,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
     except Exception as e:
         return ChatResponse(
             success=False,
-            answer="I apologize, but I encountered an error processing your message.",
+            answer="I'm sorry, I encountered an error. Please try again.",
             error=str(e)
         )
 
@@ -202,57 +110,6 @@ async def clear_chat(client_id: str, user_id: str):
             "success": False,
             "error": str(e)
         }
-
-
-def _load_agent_for_client(client_id: str, client_info: dict):
-    """Load AI agent for a specific client."""
-    try:
-        ai_model = client_info.get("ai_model", "openai")
-        vector_store_path = client_info.get("vector_store_path")
-        
-        if not vector_store_path:
-            print(f"No vector store path for {client_id}")
-            return None
-        
-        # Check if ChromaDB data exists
-        chroma_db_file = os.path.join(vector_store_path, "chroma.sqlite3")
-        if not os.path.exists(chroma_db_file):
-            print(f"Vector store not found: {chroma_db_file}")
-            return None
-        
-        if ai_model == "openai":
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                print("OPENAI_API_KEY not found in environment")
-                return None
-            agent = OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
-            
-            if not agent.vectorstore:
-                print(f"Failed to load vector store for {client_id}")
-                return None
-            return agent
-        
-        elif ai_model == "gemini":
-            api_key = os.getenv("GEMINI_API_KEY")
-            if not api_key:
-                print("GEMINI_API_KEY not found in environment")
-                return None
-            agent = GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
-            
-            if not agent.vectorstore:
-                print(f"Failed to load vector store for {client_id}")
-                return None
-            return agent
-        
-        else:
-            print(f"Unknown AI model: {ai_model}")
-            return None
-            
-    except Exception as e:
-        print(f"Error loading agent: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
 
 
 if __name__ == "__main__":
