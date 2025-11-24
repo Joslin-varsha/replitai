@@ -51,7 +51,7 @@ class OpenAIAgent:
             return f"Error: {str(e)}"
     
     def answer_question(self, question: str) -> Dict[str, Any]:
-        """Answer a question using RAG (retrieves from vector store)."""
+        """Answer a question using RAG with improved retrieval."""
         try:
             if not self.vector_store:
                 # Fallback to direct chat
@@ -64,8 +64,17 @@ class OpenAIAgent:
                     "sources": []
                 }
             
-            # Query vector store
-            docs = self.vector_store.similarity_search(question, k=3)
+            # Improved retrieval with multiple search strategies
+            # First: Get more candidates and use MMR (Maximal Marginal Relevance) for diversity
+            try:
+                # Try MMR search for better relevance (fewer duplicates)
+                docs = self.vector_store.max_marginal_relevance_search(question, k=5, fetch_k=10)
+            except:
+                # Fallback to standard similarity search
+                docs = self.vector_store.similarity_search(question, k=5)
+            
+            # Filter to top 3 most relevant
+            docs = docs[:3]
             
             # Build context from retrieved documents
             context = "\n\n".join([doc.page_content for doc in docs])
@@ -74,11 +83,11 @@ class OpenAIAgent:
             response = self.chat([
                 {
                     "role": "system",
-                    "content": "You are a helpful customer service assistant. Answer based on the provided product information."
+                    "content": "You are a helpful customer service assistant. Answer based on the provided product information. Be accurate about product details."
                 },
                 {
                     "role": "user",
-                    "content": f"Product Information:\n{context}\n\nQuestion: {question}"
+                    "content": f"Product Information:\n{context}\n\nCustomer Question: {question}\n\nProvide accurate product details from the information above."
                 }
             ])
             
@@ -93,18 +102,18 @@ class OpenAIAgent:
                 
                 # Parse product info from content
                 content_lines = doc.page_content.split('\n')
-                for line in content_lines[:5]:  # First 5 lines for key info
+                for line in content_lines[:8]:  # First 8 lines for more complete info
                     if ':' in line:
                         key, value = line.split(':', 1)
                         key = key.strip().lower()
                         value = value.strip()
-                        if value and value != '-':
+                        if value and value != '-' and not value.startswith('<'):
                             source_dict[key] = value
                 
-                # Ensure we have at least a name/description
+                # Ensure we have at least a name/product field
                 if not source_dict.get('name') and not source_dict.get('product'):
                     first_line = content_lines[0] if content_lines else 'Product'
-                    source_dict['name'] = first_line[:100]
+                    source_dict['product'] = first_line[:100]
                 
                 if source_dict:
                     sources.append(source_dict)
@@ -115,6 +124,8 @@ class OpenAIAgent:
             }
         except Exception as e:
             print(f"Error in answer_question: {e}")
+            import traceback
+            traceback.print_exc()
             return {
                 "answer": f"I apologize, I encountered an error: {str(e)}",
                 "sources": []
@@ -164,7 +175,7 @@ class GeminiAgent:
             return f"Error: {str(e)}"
     
     def answer_question(self, question: str) -> Dict[str, Any]:
-        """Answer a question using RAG (retrieves from vector store)."""
+        """Answer a question using RAG with improved retrieval."""
         try:
             if not self.vector_store:
                 # Fallback to direct chat
@@ -177,8 +188,13 @@ class GeminiAgent:
                     "sources": []
                 }
             
-            # Query vector store
-            docs = self.vector_store.similarity_search(question, k=3)
+            # Improved retrieval with better relevance
+            try:
+                docs = self.vector_store.max_marginal_relevance_search(question, k=5, fetch_k=10)
+            except:
+                docs = self.vector_store.similarity_search(question, k=5)
+            
+            docs = docs[:3]
             
             # Build context from retrieved documents
             context = "\n\n".join([doc.page_content for doc in docs])
@@ -187,11 +203,11 @@ class GeminiAgent:
             response = self.chat([
                 {
                     "role": "system",
-                    "content": "You are a helpful customer service assistant. Answer based on the provided product information."
+                    "content": "You are a helpful customer service assistant. Answer based on the provided product information. Be accurate about product details."
                 },
                 {
                     "role": "user",
-                    "content": f"Product Information:\n{context}\n\nQuestion: {question}"
+                    "content": f"Product Information:\n{context}\n\nCustomer Question: {question}\n\nProvide accurate product details from the information above."
                 }
             ])
             
@@ -205,18 +221,18 @@ class GeminiAgent:
                 
                 # Parse product info from content
                 content_lines = doc.page_content.split('\n')
-                for line in content_lines[:5]:
+                for line in content_lines[:8]:
                     if ':' in line:
                         key, value = line.split(':', 1)
                         key = key.strip().lower()
                         value = value.strip()
-                        if value and value != '-':
+                        if value and value != '-' and not value.startswith('<'):
                             source_dict[key] = value
                 
-                # Ensure we have at least a name
+                # Ensure we have at least a product field
                 if not source_dict.get('name') and not source_dict.get('product'):
                     first_line = content_lines[0] if content_lines else 'Product'
-                    source_dict['name'] = first_line[:100]
+                    source_dict['product'] = first_line[:100]
                 
                 if source_dict:
                     sources.append(source_dict)
@@ -227,6 +243,8 @@ class GeminiAgent:
             }
         except Exception as e:
             print(f"Error in answer_question: {e}")
+            import traceback
+            traceback.print_exc()
             return {
                 "answer": f"I apologize, I encountered an error: {str(e)}",
                 "sources": []
