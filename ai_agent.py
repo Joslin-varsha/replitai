@@ -100,13 +100,13 @@ class OpenAIAgent:
             for i, doc in enumerate(docs):
                 product_name = doc.metadata.get('product', '').lower()
                 print(f"[OPENAI_RAG]   Doc {i}: product_name='{product_name}'")
-                # Check if any search keyword appears in product name
-                has_match = any(keyword.lower() in product_name for keyword in search_keywords)
+                # Check if ALL search keywords appear in product name (exact match = all keywords present)
+                has_match = all(keyword.lower() in product_name for keyword in search_keywords) if search_keywords else False
                 if has_match:
-                    print(f"[OPENAI_RAG]     ✓ MATCH FOUND")
+                    print(f"[OPENAI_RAG]     ✓ MATCH FOUND (all keywords present)")
                     exact_match_indices.append(i)
                 else:
-                    print(f"[OPENAI_RAG]     ❌ No match")
+                    print(f"[OPENAI_RAG]     ❌ No match (not all keywords present)")
             
             print(f"[OPENAI_RAG] Exact match indices: {exact_match_indices}")
             
@@ -278,8 +278,8 @@ class GeminiAgent:
             exact_match_indices = []
             for i, doc in enumerate(docs):
                 product_name = doc.metadata.get('product', '').lower()
-                # Check if any search keyword appears in product name
-                if any(keyword.lower() in product_name for keyword in search_keywords):
+                # Check if ALL search keywords appear in product name (exact match = all keywords present)
+                if all(keyword.lower() in product_name for keyword in search_keywords) if search_keywords else False:
                     exact_match_indices.append(i)
             
             if exact_match_indices:
