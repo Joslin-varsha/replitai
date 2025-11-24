@@ -11,7 +11,8 @@ This project is an **enterprise-ready SaaS chatbot** designed for over 250 custo
 - **Testing**: All tests performed on localhost:5000
 - **Database structure**: **Per-client databases** (separate DB file per client, not shared)
 - **Client management**: Manual pre-registration via `manage_clients.py` script (also supports auto-creation)
-- **Documentation**: Single comprehensive guide (COMPLETE_PROJECT_API_GUIDE.md)
+- **Documentation**: Comprehensive multi-guide approach (main + platform-specific)
+- **Training approach**: Two-section training (Products from API + Company Info from text file)
 
 ## System Architecture
 

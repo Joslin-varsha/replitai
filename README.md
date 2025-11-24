@@ -1,23 +1,25 @@
-# 🤖 Agentic AI Chatbot API
+# 🤖 WhatsApp AI Chatbot - SaaS Ready
 
-**Multi-client WhatsApp automation system with conversation memory, function calling, and e-commerce integration.**
+**Enterprise AI chatbot for 250+ clients with complete data isolation, product search, order tracking, and company information support.**
 
 ## ✨ Features
 
 ### Core Capabilities
-- **💬 Conversation Memory** - Remembers context across multiple messages
-- **🛠️ Function Calling** - Can take actions (check orders, search products, track shipments)
-- **🏪 E-commerce Integration** - Supports Shopify, WooCommerce, and custom APIs
-- **🧠 RAG-based Knowledge** - Answers questions from trained website content
-- **⚡ Multi-client Support** - Manage 250+ clients, each with their own configuration
+- **💬 Conversation Memory** - Per-user SQLite storage with context tracking
+- **🛍️ Multi-Platform Products** - Shopify, WooCommerce, Meta, and Excel support
+- **📝 Company Info & FAQs** - Text-file based training for company details
+- **🚚 Order Tracking** - Real-time API for Shopify/WooCommerce, database for Meta/Custom
+- **🧠 Intelligent Search** - RAG-based product and info search
+- **⚡ Multi-tenant** - 250+ clients with complete data isolation
 
-### Agentic Features
-- Order status checking
-- Shipment tracking
-- Product search and recommendations
-- Return/refund initiation
-- Contextual conversations
-- Per-client feature toggles
+### Features
+- ✅ Product search from platform APIs
+- ✅ Order creation and tracking
+- ✅ Company information retrieval
+- ✅ FAQ answering
+- ✅ Conversation state management
+- ✅ Per-client data isolation
+- ✅ OpenAI & Gemini support
 
 ---
 
@@ -25,54 +27,49 @@
 
 ### 1. Install Dependencies
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-### 2. Set API Key
+### 2. Create Client
 ```bash
-export OPENAI_API_KEY="sk-your-key-here"
+# Shopify
+python manage_clients.py add-with-creds shopify1 "My Shop" "https://myshop.myshopify.com" "+1-555-0100" shopify openai '{"store_url":"https://myshop.myshopify.com","access_token":"shppa_..."}'
+
+# WooCommerce
+python manage_clients.py add-with-creds woo1 "My Store" "https://mystore.com" "+1-555-0100" woocommerce openai '{"site_url":"https://mystore.com","consumer_key":"ck_...","consumer_secret":"cs_..."}'
+
+# Meta
+python manage_clients.py add-with-creds meta1 "Meta Shop" "https://facebook.com/myshop" "+1-555-0100" meta openai '{"access_token":"EAAB5ZBvl...","catalog_id":"123456..."}'
+
+# Custom
+python manage_clients.py add custom1 "My Store" "https://mystore.com" "+1-555-0100" custom openai
 ```
 
-### 3. Add a Client
-```bash
-python manage_clients.py add demo "Demo Store" "https://mayilo.com" "+123456" openai
-```
-
-### 4. Train AI on Website
-```bash
-python train_client.py demo 50
-```
-
-### 5. Enable Agentic Features
-```bash
-# Enable function calling
-python setup_config.py enable demo function_calling
-
-# Enable conversation memory
-python setup_config.py enable demo conversation_memory
-```
-
-### 6. Configure E-commerce (Optional)
-```bash
-# For Shopify
-python setup_config.py set-ecommerce demo shopify https://store.myshopify.com YOUR_API_KEY
-
-# For WooCommerce
-python setup_config.py set-ecommerce demo woocommerce https://your-store.com WC_KEY WC_SECRET
-
-# For Custom API
-python setup_config.py set-ecommerce demo general https://api.yourstore.com YOUR_API_KEY
-```
-
-### 7. Start the API
+### 3. Start Server
 ```bash
 python api.py
 ```
 
-### 8. Test It!
+### 4. Train Products
 ```bash
-# Simple chat test
-python test_agentic.py chat demo "+123" "Hello! What products do you offer?"
+python training/train_from_shopify.py shopify1
+# OR
+python training/train_from_woocommerce.py woo1
+python training/train_from_meta.py meta1
+python training/train_from_excel.py custom1
+```
+
+### 5. Add Company Info (Optional)
+```bash
+# Create: data/clients/{client_id}/company_info.txt
+python training/train_company_info.py shopify1
+```
+
+### 6. Test It!
+```bash
+curl -X POST http://localhost:5000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"client_id":"shopify1","user_id":"+1-555-0123","message":"Do you have red dresses?"}'
 
 # Test conversation flow (memory)
 python test_agentic.py flow demo "+123"
