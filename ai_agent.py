@@ -120,18 +120,39 @@ class OpenAIAgent:
                 # No exact match - try fuzzy matching for typos (e.g., "Gaame" → "Game")
                 print(f"[OPENAI_RAG] No exact matches found, attempting fuzzy matching...")
                 fuzzy_match_indices = []
-                search_query = ' '.join(search_keywords)
                 
                 for i, doc in enumerate(docs):
-                    product_name = doc.metadata.get('product', '')
-                    # Calculate similarity ratio between search query and product name
-                    similarity = SequenceMatcher(None, search_query.lower(), product_name.lower()).ratio()
-                    print(f"[OPENAI_RAG]   Doc {i}: fuzzy_similarity={similarity:.2f}")
+                    product_name = doc.metadata.get('product', '').lower()
+                    print(f"[OPENAI_RAG]   Doc {i}: product_name='{product_name}'")
                     
-                    # If similarity > 0.6 (60%), consider it a fuzzy match
-                    if similarity > 0.6:
-                        print(f"[OPENAI_RAG]     ✓ FUZZY MATCH ({similarity:.1%})")
+                    # Check if ALL keywords match (exactly or fuzzy)
+                    all_keywords_match = True
+                    for keyword in search_keywords:
+                        keyword_lower = keyword.lower()
+                        
+                        # First try exact match
+                        if keyword_lower in product_name:
+                            print(f"[OPENAI_RAG]     Keyword '{keyword}': exact match ✓")
+                            continue
+                        
+                        # If no exact match, try fuzzy match for this keyword
+                        best_similarity = 0
+                        for word in product_name.split():
+                            similarity = SequenceMatcher(None, keyword_lower, word.lower()).ratio()
+                            best_similarity = max(best_similarity, similarity)
+                        
+                        if best_similarity > 0.75:  # 75% similarity for individual keyword
+                            print(f"[OPENAI_RAG]     Keyword '{keyword}': fuzzy match {best_similarity:.1%} ✓")
+                        else:
+                            print(f"[OPENAI_RAG]     Keyword '{keyword}': no match (best={best_similarity:.1%}) ❌")
+                            all_keywords_match = False
+                            break
+                    
+                    if all_keywords_match:
+                        print(f"[OPENAI_RAG]     ✓ ALL KEYWORDS MATCH (fuzzy)")
                         fuzzy_match_indices.append(i)
+                    else:
+                        print(f"[OPENAI_RAG]     ❌ NOT ALL KEYWORDS MATCH")
                 
                 if fuzzy_match_indices:
                     print(f"[OPENAI_RAG] ✓ Found {len(fuzzy_match_indices)} fuzzy matches (typo tolerance)")
@@ -310,15 +331,32 @@ class GeminiAgent:
             else:
                 # No exact match - try fuzzy matching for typos (e.g., "Gaame" → "Game")
                 fuzzy_match_indices = []
-                search_query = ' '.join(search_keywords)
                 
                 for i, doc in enumerate(docs):
-                    product_name = doc.metadata.get('product', '')
-                    # Calculate similarity ratio between search query and product name
-                    similarity = SequenceMatcher(None, search_query.lower(), product_name.lower()).ratio()
+                    product_name = doc.metadata.get('product', '').lower()
                     
-                    # If similarity > 0.6 (60%), consider it a fuzzy match
-                    if similarity > 0.6:
+                    # Check if ALL keywords match (exactly or fuzzy)
+                    all_keywords_match = True
+                    for keyword in search_keywords:
+                        keyword_lower = keyword.lower()
+                        
+                        # First try exact match
+                        if keyword_lower in product_name:
+                            continue
+                        
+                        # If no exact match, try fuzzy match for this keyword
+                        best_similarity = 0
+                        for word in product_name.split():
+                            similarity = SequenceMatcher(None, keyword_lower, word.lower()).ratio()
+                            best_similarity = max(best_similarity, similarity)
+                        
+                        if best_similarity > 0.75:  # 75% similarity for individual keyword
+                            continue
+                        else:
+                            all_keywords_match = False
+                            break
+                    
+                    if all_keywords_match:
                         fuzzy_match_indices.append(i)
                 
                 if fuzzy_match_indices:
