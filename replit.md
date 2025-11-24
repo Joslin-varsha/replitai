@@ -7,12 +7,13 @@ This project is an **enterprise-ready SaaS chatbot** designed for over 250 custo
 ## User Preferences
 
 - **Communication style**: Simple, everyday language
-- **Development environment**: Running locally on PC (D:\replitprojects\jsonchat), **not** on Replit server
+- **Development environment**: Running locally on PC (D:\replitprojects\mutichatgit), **not** on Replit server
 - **Testing**: All tests performed on localhost:5000
 - **Database structure**: **Per-client databases** (separate DB file per client, not shared)
 - **Client management**: Manual pre-registration via `manage_clients.py` script (also supports auto-creation)
 - **Documentation**: Comprehensive multi-guide approach (main + platform-specific)
 - **Training approach**: Two-section training (Products from API + Company Info from text file)
+- **Product retrieval logic**: Smart filtering (exact match → return all exact; no match → return all related; let user pick from multiple)
 
 ## System Architecture
 
@@ -28,6 +29,37 @@ The system includes a **portal sync endpoint** (`/api/sync`) that integrates wit
 
 The system is designed for scalability to 250+ customers, with easy backup, restore, and GDPR-compliant data deletion at the client level.
 
+## Recent Changes (Nov 24, 2025)
+
+### ✅ Meta Commerce Platform Integration - COMPLETED
+
+**Features Implemented:**
+- Portal sync endpoint (`/api/sync?client_id=X`) for Meta product ingestion
+- Automatic background training of Meta products in ChromaDB
+- Smart product retrieval with collection name matching
+- Support for exact matches and related product discovery
+- Per-client vector store with proper metadata
+
+**Key Fixes:**
+1. Fixed ChromaDB collection name mismatch (training → "products", retrieval → default)
+2. Fixed vector store boolean check (Chroma objects need explicit `is None` check)
+3. Fixed metadata field names (store "product" not "name", include "price")
+4. Fixed Windows encoding issue (UTF-8 for training logs)
+5. Implemented smart product filtering logic:
+   - Exact match → return ALL exact matches
+   - No exact match → return ALL related products (10+)
+   - Multiple matches → show all for user selection
+
+**Files Modified:**
+- `api.py`: Added `/api/sync` endpoint, background training function with logging
+- `ai_agent.py`: Fixed collection loading, vector store checking, smart filtering
+- `chat_controller.py`: Added RAG debug logging
+
+**Testing:**
+- Meta clients can now sync products via portal API
+- Product search returns accurate sources matching Shopify behavior
+- Retrieval works with both OpenAI and Gemini models
+
 ## External Dependencies
 
 - **LLM Providers**: OpenAI, Google Gemini
@@ -37,4 +69,4 @@ The system is designed for scalability to 250+ customers, with easy backup, rest
 - **Data Validation**: Pydantic
 - **Database**: SQLite3 (built-in Python module)
 - **E-commerce Platforms**: Shopify, WooCommerce (via direct API integration)
-- **Meta E-commerce**: Integrated via a backend API (training script calls project's `/api/products` which then calls Meta)
+- **Meta E-commerce**: Integrated via backend portal API (`/api/sync` endpoint)

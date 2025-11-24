@@ -82,12 +82,39 @@ class OpenAIAgent:
                 docs = self.vector_store.similarity_search(question, k=10)
                 print(f"[OPENAI_RAG] ✓ Similarity search returned {len(docs)} documents")
             
-            # Smart filtering: 1 for exact match, up to 5 for related products
-            # Use top 2-3 for context to LLM (most relevant)
+            # Smart filtering:
+            # 1. Check if we have exact matches (same product appearing multiple times)
+            # 2. Exact match → return ALL exact matches
+            # 3. No exact match → return ALL related products
+            
+            # Extract product IDs to detect exact matches
+            product_ids = {}
+            for i, doc in enumerate(docs):
+                prod_id = doc.metadata.get('product_id', '')
+                if prod_id:
+                    if prod_id not in product_ids:
+                        product_ids[prod_id] = []
+                    product_ids[prod_id].append(i)
+            
+            # Check if we have exact matches (same product_id multiple times)
+            exact_product_ids = [pid for pid, indices in product_ids.items() if len(indices) > 1]
+            
+            if exact_product_ids:
+                # Exact match found - return ALL exact matches
+                print(f"[OPENAI_RAG] ✓ Found exact matches for product IDs: {exact_product_ids}")
+                exact_doc_indices = []
+                for pid in exact_product_ids:
+                    exact_doc_indices.extend(product_ids[pid])
+                docs_for_sources = [docs[i] for i in sorted(set(exact_doc_indices))]
+                print(f"[OPENAI_RAG] Returning {len(docs_for_sources)} exact match documents")
+            else:
+                # No exact match - return ALL retrieved products for user to pick
+                docs_for_sources = docs
+                print(f"[OPENAI_RAG] No exact matches - returning all {len(docs_for_sources)} related products")
+            
+            # Use top 2-3 for context to LLM (most relevant, regardless of match type)
             docs_for_context = docs[:3]
-            # Keep up to 5 best matches for sources
-            docs_for_sources = docs[:5]
-            print(f"[OPENAI_RAG] Using top {len(docs_for_context)} documents for context, up to {len(docs_for_sources)} for sources")
+            print(f"[OPENAI_RAG] Using top {len(docs_for_context)} documents for LLM context, {len(docs_for_sources)} for sources")
             
             # Debug: Print metadata from retrieved docs
             for i, doc in enumerate(docs):
@@ -229,9 +256,35 @@ class GeminiAgent:
             except:
                 docs = self.vector_store.similarity_search(question, k=10)
             
-            # Smart filtering: 1 for exact match, up to 5 for related products
+            # Smart filtering:
+            # 1. Check if we have exact matches (same product appearing multiple times)
+            # 2. Exact match → return ALL exact matches
+            # 3. No exact match → return ALL related products
+            
+            # Extract product IDs to detect exact matches
+            product_ids = {}
+            for i, doc in enumerate(docs):
+                prod_id = doc.metadata.get('product_id', '')
+                if prod_id:
+                    if prod_id not in product_ids:
+                        product_ids[prod_id] = []
+                    product_ids[prod_id].append(i)
+            
+            # Check if we have exact matches (same product_id multiple times)
+            exact_product_ids = [pid for pid, indices in product_ids.items() if len(indices) > 1]
+            
+            if exact_product_ids:
+                # Exact match found - return ALL exact matches
+                exact_doc_indices = []
+                for pid in exact_product_ids:
+                    exact_doc_indices.extend(product_ids[pid])
+                docs_for_sources = [docs[i] for i in sorted(set(exact_doc_indices))]
+            else:
+                # No exact match - return ALL retrieved products for user to pick
+                docs_for_sources = docs
+            
+            # Use top 2-3 for context to LLM (most relevant, regardless of match type)
             docs_for_context = docs[:3]
-            docs_for_sources = docs[:5]
             
             # Build context from most relevant docs
             context = "\n\n".join([doc.page_content for doc in docs_for_context])
