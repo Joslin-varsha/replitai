@@ -79,44 +79,47 @@ class OpenAIAgent:
             # Build context from retrieved documents
             context = "\n\n".join([doc.page_content for doc in docs])
             
-            # Generate answer with context
+            # Generate SHORT, FRIENDLY answer (like human texting)
             response = self.chat([
                 {
                     "role": "system",
-                    "content": "You are a helpful customer service assistant. Answer based on the provided product information. Be accurate about product details."
+                    "content": "You are a friendly customer service assistant. Answer in 1-2 sentences max, natural and conversational. Keep it short and simple like texting. Don't list specifications or details."
                 },
                 {
                     "role": "user",
-                    "content": f"Product Information:\n{context}\n\nCustomer Question: {question}\n\nProvide accurate product details from the information above."
+                    "content": f"Products:\n{context}\n\nCustomer: {question}\n\nReply in 1-2 sentences, friendly and short."
                 }
             ])
             
-            # Extract sources from documents as dictionaries
+            # Extract CLEAN, CONSISTENT sources (same format across all platforms)
             sources = []
             for doc in docs:
-                # Extract product info from content and metadata
+                # Start with metadata (already clean)
                 source_dict = {}
-                
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
                 
-                # Parse product info from content
-                content_lines = doc.page_content.split('\n')
-                for line in content_lines[:8]:  # First 8 lines for more complete info
-                    if ':' in line:
-                        key, value = line.split(':', 1)
-                        key = key.strip().lower()
-                        value = value.strip()
-                        if value and value != '-' and not value.startswith('<'):
-                            source_dict[key] = value
+                # Only include standard fields: product, price, product_id, vendor
+                clean_source = {}
+                if source_dict.get('product'):
+                    clean_source['product'] = source_dict['product']
+                if source_dict.get('product_id'):
+                    clean_source['product_id'] = source_dict['product_id']
+                if source_dict.get('price'):
+                    clean_source['price'] = source_dict['price']
+                if source_dict.get('vendor'):
+                    clean_source['vendor'] = source_dict['vendor']
                 
-                # Ensure we have at least a name/product field
-                if not source_dict.get('name') and not source_dict.get('product'):
-                    first_line = content_lines[0] if content_lines else 'Product'
-                    source_dict['product'] = first_line[:100]
+                # If missing product name, extract from content
+                if not clean_source.get('product'):
+                    content_lines = doc.page_content.split('\n')
+                    for line in content_lines[:3]:
+                        if line.startswith('Product:'):
+                            clean_source['product'] = line.replace('Product:', '').strip()
+                            break
                 
-                if source_dict:
-                    sources.append(source_dict)
+                if clean_source.get('product'):
+                    sources.append(clean_source)
             
             return {
                 "answer": response,
@@ -199,43 +202,47 @@ class GeminiAgent:
             # Build context from retrieved documents
             context = "\n\n".join([doc.page_content for doc in docs])
             
-            # Generate answer with context
+            # Generate SHORT, FRIENDLY answer (like human texting)
             response = self.chat([
                 {
                     "role": "system",
-                    "content": "You are a helpful customer service assistant. Answer based on the provided product information. Be accurate about product details."
+                    "content": "You are a friendly customer service assistant. Answer in 1-2 sentences max, natural and conversational. Keep it short and simple like texting. Don't list specifications or details."
                 },
                 {
                     "role": "user",
-                    "content": f"Product Information:\n{context}\n\nCustomer Question: {question}\n\nProvide accurate product details from the information above."
+                    "content": f"Products:\n{context}\n\nCustomer: {question}\n\nReply in 1-2 sentences, friendly and short."
                 }
             ])
             
-            # Extract sources from documents as dictionaries
+            # Extract CLEAN, CONSISTENT sources (same format across all platforms)
             sources = []
             for doc in docs:
+                # Start with metadata (already clean)
                 source_dict = {}
-                
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
                 
-                # Parse product info from content
-                content_lines = doc.page_content.split('\n')
-                for line in content_lines[:8]:
-                    if ':' in line:
-                        key, value = line.split(':', 1)
-                        key = key.strip().lower()
-                        value = value.strip()
-                        if value and value != '-' and not value.startswith('<'):
-                            source_dict[key] = value
+                # Only include standard fields: product, price, product_id, vendor
+                clean_source = {}
+                if source_dict.get('product'):
+                    clean_source['product'] = source_dict['product']
+                if source_dict.get('product_id'):
+                    clean_source['product_id'] = source_dict['product_id']
+                if source_dict.get('price'):
+                    clean_source['price'] = source_dict['price']
+                if source_dict.get('vendor'):
+                    clean_source['vendor'] = source_dict['vendor']
                 
-                # Ensure we have at least a product field
-                if not source_dict.get('name') and not source_dict.get('product'):
-                    first_line = content_lines[0] if content_lines else 'Product'
-                    source_dict['product'] = first_line[:100]
+                # If missing product name, extract from content
+                if not clean_source.get('product'):
+                    content_lines = doc.page_content.split('\n')
+                    for line in content_lines[:3]:
+                        if line.startswith('Product:'):
+                            clean_source['product'] = line.replace('Product:', '').strip()
+                            break
                 
-                if source_dict:
-                    sources.append(source_dict)
+                if clean_source.get('product'):
+                    sources.append(clean_source)
             
             return {
                 "answer": response,

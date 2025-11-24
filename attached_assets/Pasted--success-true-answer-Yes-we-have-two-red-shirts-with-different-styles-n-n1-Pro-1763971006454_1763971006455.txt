@@ -1,0 +1,35 @@
+{
+    "success": true,
+    "answer": "Yes, we have two red shirts with different styles:\n\n1. Product: Professor's Pain T-Shirt | Funny College Student Vibe Tee | Unisex Red Graphic T-Shirt\n   Price: $389.00\n   Vendor: Mayilo\n   Tags: Campus Fashion, College Vibe, Funny Graphic Tee, Oversized T-Shirt, Student T-Shirt\n   Available Variants: Red / S, Red / M, Red / L, Red / XL, Red / 2XL\n\n2. Product: Red Horse Women Tee\n   Price: $389.00\n   Vendor: Mayilo\n   Description: Make a statement with this vibrant red t-shirt featuring a striking horse head graphic design. Perfect for casual outings, this tee combines comfort with a bold, stylish edge. The eye-catching artwork captures strength and elegance, making it an ideal choice for horse lovers and trendsetters alike. Crafted from soft, breathable fabric, it pairs effortlessly with jeans or shorts for a standout look.\n   Available Variants: S, M, L, XL, 2XL\n\nYou can choose between these two red shirts based on your desired style and design preference.",
+    "sources": [
+        {
+            "vendor": "Mayilo",
+            "product_id": "9433240371430",
+            "product": "Professor's Pain T-Shirt | Funny College Student Vibe Tee | Unisex Red Graphic T-Shirt",
+            "price": "$389.00",
+            "id": "9433240371430",
+            "<span style=\"font-size": "0.875rem;\">Level up your campus style with the </span><b style=\"font-size:"
+        },
+        {
+            "product_id": "9393668194534",
+            "price": "$389.00",
+            "product": "Red Horse Women Tee",
+            "vendor": "Mayilo",
+            "id": "9393668194534",
+            "description": "Make a statement with this vibrant red t-shirt featuring a striking horse head graphic design. Perfect for casual outings, this tee combines comfort with a bold, stylish edge. The eye-catching artwork captures strength and elegance, making it an ideal choice for horse lovers and trendsetters alike. Crafted from soft, breathable fabric, it pairs effortlessly with jeans or shorts for a standout look.",
+            "- s": "$389.00",
+            "- m": "$389.00"
+        },
+        {
+            "product_id": "9361636163814",
+            "product": "Spider Man Red T-shirt",
+            "vendor": "Mayilo",
+            "price": "$489.00",
+            "id": "9361636163814",
+            "description": "Spider Man Red T-shirt",
+            "type": "Round Neck",
+            "tags": "marvel, spiderman, Superhero"
+        }
+    ],
+    "error": null
+}
