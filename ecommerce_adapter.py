@@ -513,19 +513,30 @@ class GenericAdapter(EcommerceAdapter):
 def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
     """Factory function to get the right adapter."""
     if platform_type == "shopify":
-        # Extract store name from api_url if not directly provided
+        # Extract store name from various possible credential formats
         store_name = credentials.get("store_name")
+        
+        # Try to extract from store_url (format: https://ujz3xw-fj.myshopify.com)
+        if not store_name and credentials.get("store_url"):
+            store_url = credentials.get("store_url")
+            if ".myshopify.com" in store_url:
+                store_name = store_url.split("//")[-1].split(".myshopify.com")[0]
+        
+        # Try to extract from api_url
         if not store_name and credentials.get("api_url"):
-            # Extract from URL like https://ujz3xw-fj.myshopify.com
             api_url = credentials.get("api_url")
             if ".myshopify.com" in api_url:
                 store_name = api_url.split("//")[-1].split(".myshopify.com")[0]
         
-        print(f"[ADAPTER] Initializing Shopify with store_name={store_name}")
+        # Get API key from various possible fields
+        api_key = credentials.get("api_key") or credentials.get("access_token")
+        api_secret = credentials.get("api_secret") or ""
+        
+        print(f"[ADAPTER] Initializing Shopify with store_name={store_name}, api_key={'*' * 8 if api_key else None}")
         return ShopifyAdapter(
             store_name=store_name,
-            api_key=credentials.get("api_key"),
-            api_secret=credentials.get("api_secret")
+            api_key=api_key,
+            api_secret=api_secret
         )
     elif platform_type == "woocommerce":
         return WooCommerceAdapter(
