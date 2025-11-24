@@ -73,6 +73,15 @@ class ChatResponse(BaseModel):
     error: Optional[str] = None
 
 
+class SyncResponse(BaseModel):
+    """Response for sync endpoint."""
+    success: bool
+    client_id: str = ""
+    message: str = ""
+    products_received: int = 0
+    error: Optional[str] = None
+
+
 class TrainResponse(BaseModel):
     """Response when training a client."""
     success: bool
@@ -520,6 +529,266 @@ def _fetch_meta_products(credentials: dict) -> list:
     except Exception as e:
         print(f"❌ Error fetching Meta products: {e}")
         return []
+
+
+@app.post("/api/sync")
+async def sync_products(client_id: str, background_tasks: BackgroundTasks):
+    """
+    Sync and train products from external portal API.
+    
+    FLOW:
+    1. Portal calls: POST /api/sync?client_id=meta_store_1
+    2. We call YOUR API (URL configured in client) with client_id
+    3. Your API sends products in response
+    4. We receive and train
+    
+    EXPECTED RESPONSE FORMAT FROM YOUR API:
+    YOUR_API should send products in this JSON format:
+    
+    {
+        "success": true,
+        "products": [
+            {
+                "product_id": "123456",           ← REQUIRED
+                "catalogid": "cat_123",           ← REQUIRED
+                "name": "Running Shoes",
+                "price": 99.99,
+                "description": "Great shoes",
+                "image": "https://example.com/image.jpg",
+                "availability": "in_stock"
+            },
+            ...
+        ]
+    }
+    
+    MINIMUM REQUIRED FIELDS PER PRODUCT:
+    - product_id: Unique product identifier
+    - catalogid: Catalog identifier
+    - name: Product name
+    - price: Product price
+    
+    Parameters:
+    - client_id: Your client identifier
+    
+    Returns:
+    - success: True/False
+    - products_received: Number of products received
+    - message: Status message
+    """
+    try:
+        # Get client
+        client = client_manager.get_client(client_id)
+        
+        if not client:
+            return SyncResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' not found"
+            )
+        
+        # Get portal API URL from client metadata or environment
+        portal_api_url = os.getenv("PORTAL_API_URL")
+        
+        if not portal_api_url:
+            return SyncResponse(
+                success=False,
+                client_id=client_id,
+                error="PORTAL_API_URL environment variable not configured. Contact admin."
+            )
+        
+        # Call portal API to get products
+        try:
+            print(f"[SYNC] Calling portal API: {portal_api_url}?client_id={client_id}")
+            response = requests.get(
+                portal_api_url,
+                params={"client_id": client_id},
+                timeout=60
+            )
+            
+            if response.status_code != 200:
+                return SyncResponse(
+                    success=False,
+                    client_id=client_id,
+                    error=f"Portal API returned {response.status_code}: {response.text[:200]}"
+                )
+            
+            data = response.json()
+            
+            if not data.get("success"):
+                return SyncResponse(
+                    success=False,
+                    client_id=client_id,
+                    error=f"Portal API error: {data.get('error', 'Unknown error')}"
+                )
+            
+            products = data.get("products", [])
+            
+            if not products:
+                return SyncResponse(
+                    success=False,
+                    client_id=client_id,
+                    error="No products received from portal API"
+                )
+            
+            print(f"[SYNC] Received {len(products)} products from portal")
+            
+            # Validate products have required fields
+            for product in products:
+                if not product.get("product_id") or not product.get("catalogid"):
+                    return SyncResponse(
+                        success=False,
+                        client_id=client_id,
+                        error="Product must have 'product_id' and 'catalogid' fields"
+                    )
+            
+            # Start background training with received products
+            background_tasks.add_task(
+                _train_from_portal_products,
+                client_id,
+                products
+            )
+            
+            return SyncResponse(
+                success=True,
+                client_id=client_id,
+                products_received=len(products),
+                message=f"Received {len(products)} products. Training started in background."
+            )
+        
+        except requests.exceptions.Timeout:
+            return SyncResponse(
+                success=False,
+                client_id=client_id,
+                error="Portal API request timed out"
+            )
+        except requests.exceptions.RequestException as e:
+            return SyncResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Failed to call portal API: {str(e)}"
+            )
+    
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return SyncResponse(
+            success=False,
+            client_id=client_id,
+            error=f"Sync error: {str(e)}"
+        )
+
+
+def _train_from_portal_products(client_id: str, products: list):
+    """Train products received from portal API in background."""
+    try:
+        print(f"\n{'='*60}")
+        print(f"Training AI for {client_id} from Portal Products")
+        print(f"{'='*60}\n")
+        
+        # Import training utilities
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+        from langchain_openai import OpenAIEmbeddings
+        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+        from langchain_community.vectorstores import Chroma
+        from langchain_core.documents import Document
+        from client_config import ClientConfig
+        import json
+        
+        print(f"[1/4] Processing {len(products)} products from portal...")
+        
+        # Convert products to documents
+        documents = []
+        for product in products:
+            # Extract product fields
+            product_name = product.get('name', 'Unknown')
+            product_id = str(product.get('product_id', ''))
+            catalogid = str(product.get('catalogid', ''))
+            price = product.get('price', '0')
+            description = product.get('description', '')
+            image = product.get('image', '')
+            
+            # Build product text
+            text = f"Product: {product_name}\n"
+            text += f"ID: {product_id}\n"
+            text += f"Catalog ID: {catalogid}\n"
+            text += f"Price: ${price}\n"
+            
+            if description:
+                text += f"Description: {description}\n"
+            if image:
+                text += f"Image: {image}\n"
+            
+            # Add any extra fields
+            for key, value in product.items():
+                if key not in ['product_id', 'catalogid', 'name', 'price', 'description', 'image']:
+                    if value:
+                        text += f"{key.title()}: {value}\n"
+            
+            doc = Document(
+                page_content=text,
+                metadata={
+                    "product_id": product_id,
+                    "catalogid": catalogid,
+                    "name": product_name,
+                    "source": "portal_api"
+                }
+            )
+            documents.append(doc)
+        
+        print(f"  ✓ Created {len(documents)} documents from products")
+        
+        # Split into chunks
+        print(f"[2/4] Splitting into chunks...")
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=1000,
+            chunk_overlap=200
+        )
+        chunks = splitter.split_documents(documents)
+        print(f"  ✓ Created {len(chunks)} chunks")
+        
+        # Create embeddings
+        print(f"[3/4] Creating embeddings...")
+        client_config = ClientConfig(client_id)
+        ai_model = client_config.ai_model
+        
+        if ai_model == "gemini":
+            embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
+        else:
+            embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+        
+        # Create vector database
+        print(f"[4/4] Creating vector database...")
+        db_path = f"data/clients/{client_id}/chroma_db"
+        
+        vectorstore = Chroma.from_documents(
+            documents=chunks,
+            embedding=embeddings,
+            persist_directory=db_path,
+            collection_name="products"
+        )
+        
+        print(f"  ✓ Vectors stored in: {db_path}")
+        
+        # Save metadata
+        metadata = {
+            "products_trained": len(products),
+            "product_ids": [str(p.get('product_id')) for p in products],
+            "catalogids": list(set([str(p.get('catalogid')) for p in products])),
+            "training_source": "portal_api"
+        }
+        
+        with open(f"data/clients/{client_id}/portal_products_metadata.json", "w") as f:
+            json.dump(metadata, f, indent=2)
+        
+        print(f"\n✅ Training Complete!")
+        print(f"   Products: {len(products)}")
+        print(f"   Chunks: {len(chunks)}")
+        print(f"{'='*60}\n")
+    
+    except Exception as e:
+        import traceback
+        print(f"\n❌ Training failed for {client_id}: {str(e)}")
+        traceback.print_exc()
 
 
 @app.delete("/chat/{client_id}/{user_id}")
