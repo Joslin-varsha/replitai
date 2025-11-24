@@ -37,12 +37,12 @@ This is an **enterprise-ready SaaS chatbot** designed to serve **250+ customers*
 - Prevents follow-up numbers from triggering product search
 - Clean conversation flow for order tracking
 
-✅ **FAQ & Company Info Training (NEW!)**
-- New API endpoint: `POST /train/{client_id}/faq`
-- Train company details, hours, policies, contact info
-- Train FAQ Q&A pairs for customer support
-- Works alongside product training
-- Full support for all platforms (Shopify, WooCommerce, Meta, Custom)
+✅ **Company Info Training (NEW!)**
+- New script: `python training/train_company_info.py {client_id}`
+- Reads from text file: `data/clients/{client_id}/company_info.txt`
+- Train company details, hours, policies, FAQs
+- Separate from products (clean two-section approach)
+- Update anytime by editing txt file and retraining
 
 ## Project Architecture
 
@@ -80,13 +80,14 @@ data/
 │   └── ... (250+ more clients)
 ```
 
-### Training Scripts (Unified API Approach)
+### Training Scripts (Two Sections)
 ```
 training/
-├── train_from_shopify.py          # Calls your backend API
-├── train_from_woocommerce.py      # Calls your backend API
-├── train_from_meta.py             # Calls your backend API
-└── train_from_excel.py            # File upload
+├── train_from_shopify.py          # Train products from Shopify API
+├── train_from_woocommerce.py      # Train products from WooCommerce API
+├── train_from_meta.py             # Train products from Meta API
+├── train_from_excel.py            # Train products from Excel file
+└── train_company_info.py          # Train company info from txt file (NEW!)
 ```
 
 ### Documentation
