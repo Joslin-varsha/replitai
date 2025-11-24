@@ -737,14 +737,22 @@ def _train_from_portal_products(client_id: str, products: list):
                     if value:
                         text += f"{key.title()}: {value}\n"
             
+            # Create metadata matching retrieval logic expectations
+            metadata_dict = {
+                "product": product_name,       # Retrieval looks for "product", not "name"
+                "product_id": product_id,
+                "price": str(price),           # Store price for retrieval
+                "catalogid": catalogid,
+                "source": "portal_api"
+            }
+            
+            # Add optional fields
+            if image:
+                metadata_dict["image"] = image
+            
             doc = Document(
                 page_content=text,
-                metadata={
-                    "product_id": product_id,
-                    "catalogid": catalogid,
-                    "name": product_name,
-                    "source": "portal_api"
-                }
+                metadata=metadata_dict
             )
             documents.append(doc)
         
