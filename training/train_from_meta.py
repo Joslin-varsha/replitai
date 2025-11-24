@@ -54,15 +54,22 @@ def fetch_products_from_api(client_id: str, api_url: str):
         return []
 
 
-def products_to_text(products: list) -> str:
-    """Convert products to text for embedding."""
-    text_content = []
+def products_to_documents(products: list):
+    """Convert products to documents with metadata for embedding."""
+    from langchain_core.documents import Document
+    
+    documents = []
     
     for product in products:
-        text = f"Product: {product.get('name', 'Unknown')}\n"
-        text += f"ID: {product.get('id', '')}\n"
-        text += f"SKU: {product.get('sku', '')}\n"
-        text += f"Price: ${product.get('price', '0')}\n"
+        product_name = product.get('name', 'Unknown')
+        product_id = product.get('id', '')
+        product_sku = product.get('sku', '')
+        product_price = product.get('price', '0')
+        
+        text = f"Product: {product_name}\n"
+        text += f"ID: {product_id}\n"
+        text += f"SKU: {product_sku}\n"
+        text += f"Price: ${product_price}\n"
         
         if product.get('description'):
             text += f"Description: {product.get('description')}\n"
@@ -82,7 +89,7 @@ def products_to_text(products: list) -> str:
             text += f"Available Variants:\n"
             for variant in variants:
                 title = variant.get('title', 'Default')
-                price = variant.get('price', product.get('price', '0'))
+                price = variant.get('price', product_price)
                 sku = variant.get('sku', '')
                 stock = variant.get('inventory_quantity', 0)
                 
@@ -93,17 +100,22 @@ def products_to_text(products: list) -> str:
                 if stock:
                     text += f" (Stock: {stock})"
                 text += "\n"
-                
-                # Add option values if available
-                option_values = variant.get('option_values', {})
-                if option_values:
-                    for opt_name, opt_value in option_values.items():
-                        text += f"      {opt_name}: {opt_value}\n"
         
         text += "\n---\n"
-        text_content.append(text)
+        
+        doc = Document(
+            page_content=text,
+            metadata={
+                "product": product_name,
+                "product_id": product_id,
+                "sku": product_sku,
+                "price": f"${product_price}",
+                "category": product.get('category', '')
+            }
+        )
+        documents.append(doc)
     
-    return "\n".join(text_content)
+    return documents
 
 
 def train_from_meta(client_id: str, api_url: str):
@@ -134,20 +146,20 @@ def train_from_meta(client_id: str, api_url: str):
     
     print(f"  ✓ Found {len(products)} products")
     
-    # Step 3: Convert to text
-    print(f"\n[3/5] Converting products to text...")
-    text_content = products_to_text(products)
-    print(f"  ✓ Generated {len(text_content)} characters of text")
+    # Step 3: Convert to documents with metadata
+    print(f"\n[3/5] Converting products to documents...")
+    documents = products_to_documents(products)
+    print(f"  ✓ Created {len(documents)} documents with metadata")
     
-    # Step 4: Split into chunks
+    # Step 4: Split into chunks while preserving metadata
     print(f"\n[4/5] Splitting into chunks...")
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=200,
         length_function=len
     )
-    chunks = text_splitter.split_text(text_content)
-    print(f"  ✓ Created {len(chunks)} chunks")
+    split_docs = text_splitter.split_documents(documents)
+    print(f"  ✓ Created {len(split_docs)} chunks")
     
     # Step 5: Create embeddings and train vector store
     print(f"\n[5/5] Creating embeddings and training vector store...")
@@ -166,10 +178,10 @@ def train_from_meta(client_id: str, api_url: str):
                 api_key=os.getenv("OPENAI_API_KEY")
             )
         
-        # Create vector store
+        # Create vector store with documents (preserves metadata)
         vector_store_path = f"data/clients/{client_id}/chroma_db"
-        vector_store = Chroma.from_texts(
-            texts=chunks,
+        vector_store = Chroma.from_documents(
+            documents=split_docs,
             embedding=embeddings,
             persist_directory=vector_store_path
         )

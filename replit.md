@@ -68,10 +68,18 @@ training/
 ## Key Features
 
 ### ✅ Per-Client Database (Complete Isolation)
-- Each client_id gets separate database file
+- Each client_id gets separate database file at `data/clients/{client_id}/conversations.db`
 - Each user_id creates conversation within client's database
 - Same user_id in different clients = **completely separate conversations**
 - Zero cross-contamination between clients
+
+**Can I Share Databases?**
+- ✅ YES! Each client's database is a standalone SQLite file
+- ✅ **Share**: Copy `data/clients/{client_id}/conversations.db` anywhere
+- ✅ **Backup**: `tar -czf client_backup.tar.gz data/clients/{client_id}/`
+- ✅ **Restore**: `tar -xzf client_backup.tar.gz`
+- ✅ **Migrate**: Move database files between servers
+- ✅ **GDPR Delete**: `rm data/clients/{client_id}/conversations.db` deletes all user data
 
 ### ✅ Two Ways to Create Clients
 
