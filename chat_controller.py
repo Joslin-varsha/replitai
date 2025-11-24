@@ -59,6 +59,38 @@ class ChatController:
             # Save user message
             self.memory.add_message(conversation_id, "user", message, client_id=client_id)
             
+            # Check if user is asking to track an order (BEFORE RAG search)
+            if self._is_order_tracking_request(message):
+                order_id = self._extract_order_id(message)
+                if order_id:
+                    order_response = self._handle_order_tracking(client_id, order_id)
+                    if order_response:
+                        # Save assistant response
+                        self.memory.add_message(
+                            conversation_id,
+                            "assistant",
+                            order_response["answer"],
+                            client_id=client_id
+                        )
+                        return {
+                            "success": True,
+                            "answer": order_response["answer"],
+                            "tools_used": [],
+                            "sources": [],  # NO product sources for order tracking
+                            "conversation_id": conversation_id
+                        }
+                else:
+                    # User wants to track but didn't provide order number
+                    response_text = "Sure! Please provide your order number, and I'll check the status for you."
+                    self.memory.add_message(conversation_id, "assistant", response_text, client_id=client_id)
+                    return {
+                        "success": True,
+                        "answer": response_text,
+                        "tools_used": [],
+                        "sources": [],  # NO product sources for order inquiry
+                        "conversation_id": conversation_id
+                    }
+            
             # Get client configuration
             config = self.config_manager.get_config(client_id)
             
@@ -102,6 +134,106 @@ class ChatController:
                 "success": False,
                 "answer": "I apologize, but I encountered an error. Please try again.",
                 "error": str(e)
+            }
+    
+    def _is_order_tracking_request(self, message: str) -> bool:
+        """Detect if user is asking to track an order."""
+        message_lower = message.lower().strip()
+        keywords = ["track", "status", "order", "where", "when"]
+        return any(keyword in message_lower for keyword in keywords)
+    
+    def _extract_order_id(self, message: str) -> Optional[str]:
+        """Extract order ID from message.
+        
+        Looks for patterns like:
+        - "track order #123456" -> "123456"
+        - "order number 123456" -> "123456"
+        - Just a number -> "123456"
+        """
+        import re
+        
+        message = message.strip()
+        
+        # Try to find order number after "#"
+        match = re.search(r'#(\d+)', message)
+        if match:
+            return match.group(1)
+        
+        # Try to find order number after "order"
+        match = re.search(r'order[\s#]*(\d+)', message, re.IGNORECASE)
+        if match:
+            return match.group(1)
+        
+        # If message is just a number, treat it as order ID
+        if re.match(r'^\d+$', message):
+            return message
+        
+        return None
+    
+    def _handle_order_tracking(self, client_id: str, order_id: str) -> Optional[Dict[str, str]]:
+        """Get order status from database.
+        
+        Searches tool_executions for create_order calls and returns order info.
+        """
+        try:
+            import sqlite3
+            
+            db_path = f"data/clients/{client_id}/conversations.db"
+            if not os.path.exists(db_path):
+                return None
+            
+            conn = sqlite3.connect(db_path)
+            cursor = conn.cursor()
+            
+            # Search for create_order or create_multi_item_order tool execution
+            cursor.execute("""
+                SELECT arguments, result, created_at FROM tool_executions
+                WHERE tool_name IN ('create_order', 'create_multi_item_order')
+                ORDER BY created_at DESC
+                LIMIT 50
+            """)
+            
+            results = cursor.fetchall()
+            conn.close()
+            
+            # Search through results for matching order ID
+            for args_str, result_str, created_at in results:
+                try:
+                    args = json.loads(args_str) if args_str else {}
+                    result = json.loads(result_str) if result_str else {}
+                    
+                    # Check if result contains our order ID
+                    result_order_id = result.get("order_number", result.get("order_id", ""))
+                    if str(result_order_id) == str(order_id):
+                        # Found matching order!
+                        status = result.get("status", "confirmed")
+                        answer = f"✅ Order #{order_id} found!\n\n"
+                        answer += f"Status: {status}\n"
+                        
+                        if result.get("items"):
+                            answer += f"Items: {len(result['items'])} product(s)\n"
+                        
+                        if result.get("total"):
+                            answer += f"Total: {result['total']}\n"
+                        
+                        if result.get("shipping_address"):
+                            answer += f"Shipping to: {result['shipping_address']}\n"
+                        
+                        answer += f"\nOrderDate: {created_at}"
+                        
+                        return {"answer": answer}
+                except:
+                    continue
+            
+            # Order not found
+            return {
+                "answer": f"❌ I couldn't find order #{order_id}. Please check the order number and try again."
+            }
+            
+        except Exception as e:
+            print(f"Error in order tracking: {e}")
+            return {
+                "answer": f"I apologize, but I couldn't look up that order. Please try again later."
             }
     
     def _process_with_function_calling(

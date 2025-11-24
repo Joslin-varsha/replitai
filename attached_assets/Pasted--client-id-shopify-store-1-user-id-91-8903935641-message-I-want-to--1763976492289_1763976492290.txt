@@ -1,0 +1,75 @@
+{
+    "client_id": "shopify_store_1",
+    "user_id": "+91-8903935641",
+    "message": "I want to track my order #6653972840678?"
+  }
+
+{
+    "success": true,
+    "answer": "Sure! Please provide your order number, and I'll be happy to help track your order.",
+    "sources": [
+        {
+            "product": "Beast Gamer - Gray",
+            "product_id": "9361638424806",
+            "price": "$489.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/beast-gamer-grey",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/7.png?v=1752405347"
+        },
+        {
+            "product": "Chaser Angel Streetwear – Graphic T-Shirt (Front & Back Print)",
+            "product_id": "9411148185830",
+            "price": "$649.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/chaser-angel-streetwear-graphic-t-shirt-front-back-print",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/ChaserT-Shirtfrontandback.png?v=1758005919"
+        },
+        {
+            "product": "Unicorn Back Print Kids T-Shirt",
+            "product_id": "9383171555558",
+            "price": "$299.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/unicorn-back-print-kids-t-shirt",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/kidsbackprintpinkuni.png?v=1755087149"
+        }
+    ],
+    "error": null
+}
+
+{
+    "client_id": "shopify_store_1",
+    "user_id": "+91-8903935641",
+    "message": "6653972840678"
+  }
+
+{
+    "success": true,
+    "answer": "I'm sorry, I couldn't find a match for that product number. Can you provide more information?",
+    "sources": [
+        {
+            "product": "\"Last Row Legends\" T-Shirt | Funny Back Benchers College Tee | Black Oversized Graphic T-Shirt",
+            "product_id": "9433242730726",
+            "price": "$389.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/last-row-legends-t-shirt-funny-back-benchers-college-tee-black-oversized-graphic-t-shirt",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/Lastrowlegendstexttee.jpg?v=1759493604"
+        },
+        {
+            "product": "customized t shirts for friends",
+            "product_id": "9376064110822",
+            "price": "$399.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/customized-t-shirt-design-for-friends",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/designhere1.png?v=1754290163"
+        },
+        {
+            "product": "Cute & Cool Printed Tees for Kids – Animal Edition",
+            "product_id": "9379993682150",
+            "price": "$299.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/cute-cool-printed-tees-for-kids-1",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/hb.png?v=1755064324"
+        }
+    ],
+    "error": null
+}
