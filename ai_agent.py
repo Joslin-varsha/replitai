@@ -6,6 +6,7 @@ LLM interface for OpenAI and Gemini with RAG support
 import os
 from typing import Optional, Dict, Any, List
 from dotenv import load_dotenv
+from difflib import SequenceMatcher
 
 load_dotenv()
 
@@ -116,9 +117,30 @@ class OpenAIAgent:
                 docs_for_sources = [docs[i] for i in exact_match_indices]
                 print(f"[OPENAI_RAG] Returning {len(docs_for_sources)} exact match documents")
             else:
-                # No exact match - return ALL retrieved products for user to pick
-                docs_for_sources = docs
-                print(f"[OPENAI_RAG] No exact matches - returning all {len(docs_for_sources)} related products")
+                # No exact match - try fuzzy matching for typos (e.g., "Gaame" → "Game")
+                print(f"[OPENAI_RAG] No exact matches found, attempting fuzzy matching...")
+                fuzzy_match_indices = []
+                search_query = ' '.join(search_keywords)
+                
+                for i, doc in enumerate(docs):
+                    product_name = doc.metadata.get('product', '')
+                    # Calculate similarity ratio between search query and product name
+                    similarity = SequenceMatcher(None, search_query.lower(), product_name.lower()).ratio()
+                    print(f"[OPENAI_RAG]   Doc {i}: fuzzy_similarity={similarity:.2f}")
+                    
+                    # If similarity > 0.6 (60%), consider it a fuzzy match
+                    if similarity > 0.6:
+                        print(f"[OPENAI_RAG]     ✓ FUZZY MATCH ({similarity:.1%})")
+                        fuzzy_match_indices.append(i)
+                
+                if fuzzy_match_indices:
+                    print(f"[OPENAI_RAG] ✓ Found {len(fuzzy_match_indices)} fuzzy matches (typo tolerance)")
+                    docs_for_sources = [docs[i] for i in fuzzy_match_indices]
+                    print(f"[OPENAI_RAG] Returning {len(docs_for_sources)} fuzzy match documents")
+                else:
+                    # No fuzzy match either - return ALL retrieved products for user to pick
+                    docs_for_sources = docs
+                    print(f"[OPENAI_RAG] No fuzzy matches - returning all {len(docs_for_sources)} related products")
             
             # Use top 2-3 for context to LLM (most relevant, regardless of match type)
             docs_for_context = docs[:3]
@@ -286,8 +308,25 @@ class GeminiAgent:
                 # Exact match found - return ALL exact matches
                 docs_for_sources = [docs[i] for i in exact_match_indices]
             else:
-                # No exact match - return ALL retrieved products for user to pick
-                docs_for_sources = docs
+                # No exact match - try fuzzy matching for typos (e.g., "Gaame" → "Game")
+                fuzzy_match_indices = []
+                search_query = ' '.join(search_keywords)
+                
+                for i, doc in enumerate(docs):
+                    product_name = doc.metadata.get('product', '')
+                    # Calculate similarity ratio between search query and product name
+                    similarity = SequenceMatcher(None, search_query.lower(), product_name.lower()).ratio()
+                    
+                    # If similarity > 0.6 (60%), consider it a fuzzy match
+                    if similarity > 0.6:
+                        fuzzy_match_indices.append(i)
+                
+                if fuzzy_match_indices:
+                    # Fuzzy match found (typo tolerance)
+                    docs_for_sources = [docs[i] for i in fuzzy_match_indices]
+                else:
+                    # No fuzzy match either - return ALL retrieved products for user to pick
+                    docs_for_sources = docs
             
             # Use top 2-3 for context to LLM (most relevant, regardless of match type)
             docs_for_context = docs[:3]
