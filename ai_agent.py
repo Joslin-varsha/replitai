@@ -70,29 +70,31 @@ class OpenAIAgent:
                     "sources": []
                 }
             
-            # Improved retrieval with multiple search strategies
-            # First: Get more candidates and use MMR (Maximal Marginal Relevance) for diversity
+            # Smart product retrieval: Get up to 10 candidates for better filtering
             try:
                 print(f"[OPENAI_RAG] Attempting MMR search...")
-                # Try MMR search for better relevance (fewer duplicates)
-                docs = self.vector_store.max_marginal_relevance_search(question, k=5, fetch_k=10)
+                # Retrieve more candidates for better filtering
+                docs = self.vector_store.max_marginal_relevance_search(question, k=10, fetch_k=20)
                 print(f"[OPENAI_RAG] ✓ MMR search returned {len(docs)} documents")
             except Exception as e:
                 print(f"[OPENAI_RAG] MMR search failed: {e}, falling back to similarity search")
                 # Fallback to standard similarity search
-                docs = self.vector_store.similarity_search(question, k=5)
+                docs = self.vector_store.similarity_search(question, k=10)
                 print(f"[OPENAI_RAG] ✓ Similarity search returned {len(docs)} documents")
             
-            # Filter to top 3 most relevant
-            docs = docs[:3]
-            print(f"[OPENAI_RAG] Using top {len(docs)} documents for context")
+            # Smart filtering: 1 for exact match, up to 5 for related products
+            # Use top 2-3 for context to LLM (most relevant)
+            docs_for_context = docs[:3]
+            # Keep up to 5 best matches for sources
+            docs_for_sources = docs[:5]
+            print(f"[OPENAI_RAG] Using top {len(docs_for_context)} documents for context, up to {len(docs_for_sources)} for sources")
             
             # Debug: Print metadata from retrieved docs
             for i, doc in enumerate(docs):
                 print(f"[OPENAI_RAG]   Doc {i}: metadata={doc.metadata}")
             
-            # Build context from retrieved documents
-            context = "\n\n".join([doc.page_content for doc in docs])
+            # Build context from most relevant docs (for LLM reasoning)
+            context = "\n\n".join([doc.page_content for doc in docs_for_context])
             
             # Generate SHORT, FRIENDLY answer (like human texting)
             response = self.chat([
@@ -107,9 +109,10 @@ class OpenAIAgent:
             ])
             
             # Extract CLEAN, CONSISTENT sources (same format across all platforms)
+            # Return only best 1-5 products based on relevance
             sources = []
-            print(f"[OPENAI_RAG] Extracting sources from {len(docs)} documents...")
-            for i, doc in enumerate(docs):
+            print(f"[OPENAI_RAG] Extracting sources from top {len(docs_for_sources)} documents...")
+            for i, doc in enumerate(docs_for_sources):
                 # Start with metadata (already clean)
                 source_dict = {}
                 if hasattr(doc, 'metadata') and doc.metadata:
@@ -209,7 +212,7 @@ class GeminiAgent:
     def answer_question(self, question: str) -> Dict[str, Any]:
         """Answer a question using RAG with improved retrieval."""
         try:
-            if not self.vector_store:
+            if self.vector_store is None:
                 # Fallback to direct chat
                 response = self.chat([
                     {"role": "system", "content": "You are a helpful customer service assistant."},
@@ -220,16 +223,18 @@ class GeminiAgent:
                     "sources": []
                 }
             
-            # Improved retrieval with better relevance
+            # Smart product retrieval: Get up to 10 candidates for better filtering
             try:
-                docs = self.vector_store.max_marginal_relevance_search(question, k=5, fetch_k=10)
+                docs = self.vector_store.max_marginal_relevance_search(question, k=10, fetch_k=20)
             except:
-                docs = self.vector_store.similarity_search(question, k=5)
+                docs = self.vector_store.similarity_search(question, k=10)
             
-            docs = docs[:3]
+            # Smart filtering: 1 for exact match, up to 5 for related products
+            docs_for_context = docs[:3]
+            docs_for_sources = docs[:5]
             
-            # Build context from retrieved documents
-            context = "\n\n".join([doc.page_content for doc in docs])
+            # Build context from most relevant docs
+            context = "\n\n".join([doc.page_content for doc in docs_for_context])
             
             # Generate SHORT, FRIENDLY answer (like human texting)
             response = self.chat([
@@ -243,9 +248,9 @@ class GeminiAgent:
                 }
             ])
             
-            # Extract CLEAN, CONSISTENT sources (same format across all platforms)
+            # Extract CLEAN, CONSISTENT sources - return top 1-5 products
             sources = []
-            for doc in docs:
+            for doc in docs_for_sources:
                 # Start with metadata (already clean)
                 source_dict = {}
                 if hasattr(doc, 'metadata') and doc.metadata:
