@@ -92,15 +92,23 @@ class OpenAIAgent:
             common_words = {'need', 'want', 'show', 'do', 'you', 'have', 'for', 'a', 'an', 'the', 'me', 'i', 'find', 'looking'}
             search_keywords = [term.strip('?!.,') for term in search_terms if term.lower() not in common_words and len(term) > 2]
             
+            print(f"[OPENAI_RAG] Search question: '{question}'")
             print(f"[OPENAI_RAG] Search keywords: {search_keywords}")
             
             # Check each document for exact matches
             exact_match_indices = []
             for i, doc in enumerate(docs):
                 product_name = doc.metadata.get('product', '').lower()
+                print(f"[OPENAI_RAG]   Doc {i}: product_name='{product_name}'")
                 # Check if any search keyword appears in product name
-                if any(keyword.lower() in product_name for keyword in search_keywords):
+                has_match = any(keyword.lower() in product_name for keyword in search_keywords)
+                if has_match:
+                    print(f"[OPENAI_RAG]     ✓ MATCH FOUND")
                     exact_match_indices.append(i)
+                else:
+                    print(f"[OPENAI_RAG]     ❌ No match")
+            
+            print(f"[OPENAI_RAG] Exact match indices: {exact_match_indices}")
             
             if exact_match_indices:
                 # Exact match found - return ALL exact matches
