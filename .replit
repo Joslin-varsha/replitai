@@ -35,6 +35,15 @@ waitForPort = 5000
 localPort = 5000
 externalPort = 80
 
+[[ports]]
+localPort = 35493
+externalPort = 3000
+
 [deployment]
 deploymentTarget = "vm"
 run = ["python", "src/main.py"]
+
+[userenv]
+
+[userenv.shared]
+PORTAL_API_URL = "http://localhost/meta_commerce/getresult.php"
