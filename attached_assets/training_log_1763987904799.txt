@@ -1,0 +1,32 @@
+
+============================================================
+Training AI for meta_store_1 from Portal Products
+============================================================
+
+
+============================================================
+Training AI for meta_store_1 from Portal Products
+============================================================
+
+[1/4] Processing 2 products from portal...
+
+============================================================
+Training AI for meta_store_1 from Portal Products
+============================================================
+
+[1/4] Processing 2 products from portal...
+  ✓ Created 2 documents from products
+[2/4] Splitting into chunks...
+  ✓ Created 2 chunks
+[3/4] Creating embeddings...
+  ✓ Using AI model: openai
+[4/4] Creating vector database...
+  ✓ Directory created: data/clients/meta_store_1/chroma_db
+  ✓ Vectors stored in: data/clients/meta_store_1/chroma_db
+  ✓ Metadata saved: data/clients/meta_store_1/portal_products_metadata.json
+
+✅ Training Complete!
+   Products: 2
+   Chunks: 2
+============================================================
+

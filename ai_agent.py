@@ -53,7 +53,11 @@ class OpenAIAgent:
     def answer_question(self, question: str) -> Dict[str, Any]:
         """Answer a question using RAG with improved retrieval."""
         try:
+            print(f"\n[OPENAI_RAG] Starting answer_question: '{question}'")
+            print(f"[OPENAI_RAG] Vector store exists: {self.vector_store is not None}")
+            
             if not self.vector_store:
+                print(f"[OPENAI_RAG] ⚠️ No vector store - falling back to direct chat")
                 # Fallback to direct chat
                 response = self.chat([
                     {"role": "system", "content": "You are a helpful customer service assistant."},
@@ -67,14 +71,23 @@ class OpenAIAgent:
             # Improved retrieval with multiple search strategies
             # First: Get more candidates and use MMR (Maximal Marginal Relevance) for diversity
             try:
+                print(f"[OPENAI_RAG] Attempting MMR search...")
                 # Try MMR search for better relevance (fewer duplicates)
                 docs = self.vector_store.max_marginal_relevance_search(question, k=5, fetch_k=10)
-            except:
+                print(f"[OPENAI_RAG] ✓ MMR search returned {len(docs)} documents")
+            except Exception as e:
+                print(f"[OPENAI_RAG] MMR search failed: {e}, falling back to similarity search")
                 # Fallback to standard similarity search
                 docs = self.vector_store.similarity_search(question, k=5)
+                print(f"[OPENAI_RAG] ✓ Similarity search returned {len(docs)} documents")
             
             # Filter to top 3 most relevant
             docs = docs[:3]
+            print(f"[OPENAI_RAG] Using top {len(docs)} documents for context")
+            
+            # Debug: Print metadata from retrieved docs
+            for i, doc in enumerate(docs):
+                print(f"[OPENAI_RAG]   Doc {i}: metadata={doc.metadata}")
             
             # Build context from retrieved documents
             context = "\n\n".join([doc.page_content for doc in docs])
@@ -93,11 +106,14 @@ class OpenAIAgent:
             
             # Extract CLEAN, CONSISTENT sources (same format across all platforms)
             sources = []
-            for doc in docs:
+            print(f"[OPENAI_RAG] Extracting sources from {len(docs)} documents...")
+            for i, doc in enumerate(docs):
                 # Start with metadata (already clean)
                 source_dict = {}
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
+                
+                print(f"[OPENAI_RAG]   Source {i}: raw_metadata={source_dict}")
                 
                 # Only include standard fields: product, price, product_id, vendor, url, image
                 clean_source = {}
@@ -120,11 +136,16 @@ class OpenAIAgent:
                     for line in content_lines[:3]:
                         if line.startswith('Product:'):
                             clean_source['product'] = line.replace('Product:', '').strip()
+                            print(f"[OPENAI_RAG]     Extracted product from content: {clean_source['product']}")
                             break
                 
                 if clean_source.get('product'):
+                    print(f"[OPENAI_RAG]     ✓ Adding source: {clean_source['product']}")
                     sources.append(clean_source)
+                else:
+                    print(f"[OPENAI_RAG]     ❌ No product found, skipping this source")
             
+            print(f"[OPENAI_RAG] ✓ Final sources extracted: {len(sources)}")
             return {
                 "answer": response,
                 "sources": sources

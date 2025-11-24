@@ -1,0 +1,12 @@
+{
+  "products_trained": 2,
+  "product_ids": [
+    "32299177876340315",
+    "24716010144758198"
+  ],
+  "catalogids": [
+    "fghfg",
+    "fdgfd"
+  ],
+  "training_source": "portal_api"
+}
