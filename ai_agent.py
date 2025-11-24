@@ -56,7 +56,7 @@ class OpenAIAgent:
             print(f"\n[OPENAI_RAG] Starting answer_question: '{question}'")
             print(f"[OPENAI_RAG] Vector store exists: {self.vector_store is not None}")
             
-            if not self.vector_store:
+            if self.vector_store is None:
                 print(f"[OPENAI_RAG] ⚠️ No vector store - falling back to direct chat")
                 # Fallback to direct chat
                 response = self.chat([
