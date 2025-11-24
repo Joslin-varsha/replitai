@@ -690,7 +690,7 @@ def _train_from_portal_products(client_id: str, products: list):
         # Helper function to log to both console and file
         def log_msg(msg):
             print(msg)
-            with open(log_file, "a") as f:
+            with open(log_file, "a", encoding="utf-8") as f:
                 f.write(msg + "\n")
         
         log_msg(f"\n{'='*60}")
