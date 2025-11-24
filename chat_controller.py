@@ -193,6 +193,11 @@ class ChatController:
             # ===== SHOPIFY =====
             if platform == "shopify":
                 try:
+                    print(f"[ORDER TRACKING] Shopify platform detected")
+                    print(f"[ORDER TRACKING] Credentials keys: {list(creds.keys()) if creds else 'EMPTY'}")
+                    print(f"[ORDER TRACKING] store_url: {creds.get('store_url')}")
+                    print(f"[ORDER TRACKING] access_token: {'set' if creds.get('access_token') else 'NOT SET'}")
+                    
                     adapter = get_adapter("shopify", creds)
                     if not adapter:
                         return {"answer": "Shopify credentials not configured. Please contact support."}
