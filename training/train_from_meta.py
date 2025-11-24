@@ -156,14 +156,18 @@ def products_to_documents(products: list):
             metadata["url"] = product.get('product_url')
         
         # Add image URL (first image if available)
-        if product.get('image') and isinstance(product.get('image'), dict) and product.get('image').get('url'):
-            metadata["image"] = product.get('image').get('url')
+        if product.get('image') and isinstance(product.get('image'), dict):
+            image_url = product.get('image').get('url')
+            if image_url:
+                metadata["image"] = image_url
         elif product.get('image_url'):
             metadata["image"] = product.get('image_url')
         elif product.get('images') and isinstance(product.get('images'), list) and len(product.get('images', [])) > 0:
             first_image = product.get('images')[0]
-            if isinstance(first_image, dict) and first_image.get('url'):
-                metadata["image"] = first_image.get('url')
+            if isinstance(first_image, dict):
+                image_url = first_image.get('url')
+                if image_url:
+                    metadata["image"] = image_url
         
         doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)

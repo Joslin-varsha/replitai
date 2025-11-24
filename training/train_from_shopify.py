@@ -101,13 +101,17 @@ def fetch_products_from_shopify(client_id: str):
         return []
 
 
-def products_to_documents(products: list):
+def products_to_documents(products: list, store_url: str = None):
     """Convert products to documents with metadata for embedding.
     
     Intelligently extracts product info from different API formats:
     - Shopify: title, variants with prices/skus
     - WooCommerce: name/title, price field
     - Generic: name or title, any available fields
+    
+    Args:
+        products: List of product dictionaries
+        store_url: Store URL for constructing product URLs (Shopify only)
     """
     from langchain_core.documents import Document
     
@@ -204,16 +208,20 @@ def products_to_documents(products: list):
             metadata["category"] = str(product.get('category') or product.get('categories'))
         
         # Add product URL (Shopify format: store.myshopify.com/products/handle)
-        if product.get('handle'):
-            store_name = (creds.get("store_url") or "").replace("https://", "").replace(".myshopify.com", "")
+        if product.get('handle') and store_url:
+            store_name = (store_url or "").replace("https://", "").replace(".myshopify.com", "")
             if store_name:
                 metadata["url"] = f"https://{store_name}.myshopify.com/products/{product.get('handle')}"
         
         # Add image URL (first image if available)
-        if product.get('image') and product.get('image').get('src'):
-            metadata["image"] = product.get('image').get('src')
-        elif product.get('images') and len(product.get('images', [])) > 0:
-            metadata["image"] = product.get('images')[0].get('src', '')
+        if product.get('image') and isinstance(product.get('image'), dict):
+            image_src = product.get('image').get('src')
+            if image_src:
+                metadata["image"] = image_src
+        elif product.get('images') and isinstance(product.get('images'), list) and len(product.get('images', [])) > 0:
+            image_src = product.get('images')[0].get('src', '') if isinstance(product.get('images')[0], dict) else ''
+            if image_src:
+                metadata["image"] = image_src
         
         doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)
@@ -250,7 +258,11 @@ def train_from_shopify(client_id: str, api_url: str = None):
     
     # Step 3: Convert to documents with metadata
     print(f"\n[3/5] Converting products to documents...")
-    documents = products_to_documents(products)
+    # Get store URL from client config for URL construction
+    manager = ClientManager()
+    client = manager.get_client(client_id)
+    store_url = client.get("platform_credentials", {}).get("store_url") if client else None
+    documents = products_to_documents(products, store_url)
     print(f"  ✓ Created {len(documents)} documents with metadata")
     
     # Step 4: Split into chunks while preserving metadata
