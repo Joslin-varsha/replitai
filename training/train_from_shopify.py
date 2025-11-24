@@ -55,17 +55,21 @@ def fetch_products_from_shopify(client_id: str):
         
         print(f"  → Connecting to Shopify store: {store_name}")
         
-        # Fetch products from Shopify REST API with pagination
+        # Fetch products from Shopify REST API with cursor-based pagination
         headers = {
             "X-Shopify-Access-Token": access_token
         }
         
         all_products = []
-        page = 1
         limit = 250  # Max allowed by Shopify
+        since_id = None
+        batch = 1
         
         while True:
-            url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json?limit={limit}&page={page}"
+            # Shopify uses cursor-based pagination with since_id, not page numbers
+            url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json?limit={limit}"
+            if since_id:
+                url += f"&since_id={since_id}"
             
             response = requests.get(url, headers=headers, timeout=30)
             
@@ -74,15 +78,17 @@ def fetch_products_from_shopify(client_id: str):
                 products = data.get("products", [])
                 
                 if not products:
-                    # No more products on this page
+                    # No more products
                     break
                 
                 all_products.extend(products)
-                print(f"  → Fetched page {page}: {len(products)} products (total: {len(all_products)})")
+                print(f"  → Fetched batch {batch}: {len(products)} products (total: {len(all_products)})")
                 
-                page += 1
+                # Get last product ID for cursor-based pagination
+                since_id = products[-1]['id']
+                batch += 1
             else:
-                print(f"  ❌ Shopify API Error on page {page}: {response.status_code}")
+                print(f"  ❌ Shopify API Error: {response.status_code}")
                 if response.text:
                     print(f"     {response.text[:200]}")
                 break
