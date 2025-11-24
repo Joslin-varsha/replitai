@@ -82,6 +82,12 @@ class TrainResponse(BaseModel):
     error: Optional[str] = None
 
 
+class TrainFAQRequest(BaseModel):
+    """Request to train FAQ/Company Info."""
+    company_info: Optional[Dict[str, str]] = Field(None, description="Company information (name, hours, phone, email, etc.)")
+    faqs: Optional[List[Dict[str, str]]] = Field(None, description="List of FAQs with 'question' and 'answer' keys")
+
+
 @app.get("/")
 async def root():
     """API status - SaaS Ready."""
@@ -92,7 +98,8 @@ async def root():
         "endpoints": {
             "POST /client/create": "Create new client with platform & credentials",
             "GET /clients": "List all registered clients",
-            "POST /train/{client_id}": "Train AI for a client",
+            "POST /train/{client_id}": "Train AI for a client (products)",
+            "POST /train/{client_id}/faq": "Train FAQ/Company Info for a client",
             "POST /chat": "Send chat message"
         },
         "data_isolation": "multi-tenant with complete client/user isolation"
@@ -303,6 +310,15 @@ def _run_training(client_id: str, platform: str, api_url: str):
         print(f"❌ Background training error for {client_id}: {e}")
 
 
+def _run_faq_training(client_id: str, faq_data: Dict):
+    """Background task: Run FAQ training without blocking API."""
+    try:
+        from train_from_faq import train_from_faq
+        train_from_faq(client_id, faq_data=faq_data)
+    except Exception as e:
+        print(f"❌ Background FAQ training error for {client_id}: {e}")
+
+
 @app.post("/train/{client_id}", response_model=TrainResponse)
 async def train_client(client_id: str, background_tasks: BackgroundTasks, api_url: str = "http://localhost:5000") -> TrainResponse:
     """
@@ -353,6 +369,75 @@ async def train_client(client_id: str, background_tasks: BackgroundTasks, api_ur
             client_id=client_id,
             platform=platform,
             message=f"Training started for {client_id} ({platform}). Check /clients to see progress."
+        )
+    
+    except Exception as e:
+        return TrainResponse(
+            success=False,
+            client_id=client_id,
+            error=f"Error: {str(e)}"
+        )
+
+
+@app.post("/train/{client_id}/faq", response_model=TrainResponse)
+async def train_client_faq(client_id: str, request: TrainFAQRequest, background_tasks: BackgroundTasks) -> TrainResponse:
+    """
+    Train FAQ/Company Info for a specific client (runs in background).
+    
+    Store company information and frequently asked questions that the chatbot can reference.
+    
+    Parameters:
+    - client_id: Client identifier (e.g., "shopify_store_1")
+    - company_info: Dictionary with company details (name, hours, phone, email, etc.)
+    - faqs: List of FAQ items with 'question' and 'answer' fields
+    
+    Example:
+    {
+      "company_info": {
+        "name": "My Store",
+        "hours": "9am-6pm Mon-Fri",
+        "phone": "+1-555-0100",
+        "email": "support@mystore.com",
+        "return_policy": "30 days",
+        "shipping": "Free shipping over $50"
+      },
+      "faqs": [
+        {"question": "How long is shipping?", "answer": "3-5 business days"},
+        {"question": "Do you offer returns?", "answer": "Yes, within 30 days"}
+      ]
+    }
+    """
+    try:
+        # Validate client exists
+        client = client_manager.get_client(client_id)
+        
+        if not client:
+            return TrainResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' not found"
+            )
+        
+        # Prepare FAQ data
+        faq_data = {
+            "company_info": request.company_info or {},
+            "faqs": request.faqs or []
+        }
+        
+        if not faq_data["company_info"] and not faq_data["faqs"]:
+            return TrainResponse(
+                success=False,
+                client_id=client_id,
+                error="Please provide either company_info or faqs"
+            )
+        
+        # Add training as background task
+        background_tasks.add_task(_run_faq_training, client_id, faq_data)
+        
+        return TrainResponse(
+            success=True,
+            client_id=client_id,
+            message=f"FAQ training started for {client_id}. Storing company info and FAQ items."
         )
     
     except Exception as e:

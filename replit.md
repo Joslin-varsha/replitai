@@ -32,6 +32,18 @@ This is an **enterprise-ready SaaS chatbot** designed to serve **250+ customers*
 - Extracts order ID from multiple formats (#123456, order 123456, just 123456)
 - Routes to correct data source (platform API or database)
 
+✅ **Conversation State Tracking**
+- System remembers when waiting for order ID
+- Prevents follow-up numbers from triggering product search
+- Clean conversation flow for order tracking
+
+✅ **FAQ & Company Info Training (NEW!)**
+- New API endpoint: `POST /train/{client_id}/faq`
+- Train company details, hours, policies, contact info
+- Train FAQ Q&A pairs for customer support
+- Works alongside product training
+- Full support for all platforms (Shopify, WooCommerce, Meta, Custom)
+
 ## Project Architecture
 
 ### Core Files
