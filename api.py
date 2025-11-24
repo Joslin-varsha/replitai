@@ -365,10 +365,10 @@ async def train_client(client_id: str, background_tasks: BackgroundTasks, api_ur
 @app.get("/api/products")
 async def get_products(client_id: str, platform: str = None):
     """
-    Get products for training.
+    Get products from platform API.
     
-    Used by training scripts to fetch products from backend.
-    For now, returns sample products.
+    Fetches real products from Shopify, WooCommerce, Meta, or custom sources
+    using credentials stored in the client registry.
     
     Parameters:
     - client_id: Client identifier
@@ -376,7 +376,7 @@ async def get_products(client_id: str, platform: str = None):
     
     Returns:
     - success: True/False
-    - products: List of products for training
+    - products: List of products from platform
     """
     try:
         client = client_manager.get_client(client_id)
@@ -390,51 +390,135 @@ async def get_products(client_id: str, platform: str = None):
         client_platform = client.get("platform") or platform
         credentials = client.get("platform_credentials", {})
         
-        # For now, return sample products
-        # TODO: Implement actual platform API calls using credentials
-        sample_products = [
-            {
-                "id": "1",
-                "name": "Sample Product 1",
-                "sku": "SKU-001",
-                "price": "29.99",
-                "description": "This is a sample product for testing",
-                "category": "Electronics",
-                "inventory_quantity": 100
-            },
-            {
-                "id": "2",
-                "name": "Sample Product 2",
-                "sku": "SKU-002",
-                "price": "49.99",
-                "description": "Another sample product",
-                "category": "Accessories",
-                "inventory_quantity": 50
-            },
-            {
-                "id": "3",
-                "name": "Sample Product 3",
-                "sku": "SKU-003",
-                "price": "19.99",
-                "description": "Third sample product",
-                "category": "Software",
-                "inventory_quantity": 200
+        if not client_platform:
+            return {
+                "success": False,
+                "error": f"No platform configured for client '{client_id}'"
             }
-        ]
+        
+        products = []
+        
+        # Fetch from appropriate platform
+        if client_platform == "shopify":
+            products = _fetch_shopify_products(credentials)
+        elif client_platform == "woocommerce":
+            products = _fetch_woocommerce_products(credentials)
+        elif client_platform == "meta":
+            products = _fetch_meta_products(credentials)
+        elif client_platform == "custom":
+            # Custom uses Excel file - just return empty for API
+            return {
+                "success": True,
+                "client_id": client_id,
+                "platform": client_platform,
+                "products": [],
+                "note": "Custom products stored in Excel file. Use train_from_excel.py to train."
+            }
+        else:
+            return {
+                "success": False,
+                "error": f"Unknown platform: {client_platform}"
+            }
         
         return {
             "success": True,
             "client_id": client_id,
             "platform": client_platform,
-            "products": sample_products,
-            "note": "Using sample products. Configure actual platform API integration."
+            "products": products,
+            "product_count": len(products)
         }
     
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         return {
             "success": False,
             "error": str(e)
         }
+
+
+def _fetch_shopify_products(credentials: dict) -> list:
+    """Fetch products from Shopify API."""
+    try:
+        store_url = credentials.get("store_url")
+        access_token = credentials.get("access_token")
+        
+        if not store_url or not access_token:
+            print("❌ Missing Shopify credentials")
+            return []
+        
+        # Extract store name from URL
+        store_name = store_url.replace("https://", "").replace(".myshopify.com", "")
+        
+        headers = {"X-Shopify-Access-Token": access_token}
+        url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
+        
+        response = requests.get(url, headers=headers, timeout=10)
+        
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("products", [])
+        else:
+            print(f"❌ Shopify error {response.status_code}: {response.text[:200]}")
+            return []
+    except Exception as e:
+        print(f"❌ Error fetching Shopify products: {e}")
+        return []
+
+
+def _fetch_woocommerce_products(credentials: dict) -> list:
+    """Fetch products from WooCommerce API."""
+    try:
+        site_url = credentials.get("site_url")
+        consumer_key = credentials.get("consumer_key")
+        consumer_secret = credentials.get("consumer_secret")
+        
+        if not all([site_url, consumer_key, consumer_secret]):
+            print("❌ Missing WooCommerce credentials")
+            return []
+        
+        url = f"{site_url}/wp-json/wc/v3/products"
+        auth = (consumer_key, consumer_secret)
+        
+        response = requests.get(url, auth=auth, timeout=10)
+        
+        if response.status_code == 200:
+            return response.json()
+        else:
+            print(f"❌ WooCommerce error {response.status_code}: {response.text[:200]}")
+            return []
+    except Exception as e:
+        print(f"❌ Error fetching WooCommerce products: {e}")
+        return []
+
+
+def _fetch_meta_products(credentials: dict) -> list:
+    """Fetch products from Meta catalog API."""
+    try:
+        access_token = credentials.get("access_token")
+        catalog_id = credentials.get("catalog_id")
+        
+        if not access_token or not catalog_id:
+            print("❌ Missing Meta credentials")
+            return []
+        
+        url = f"https://graph.facebook.com/v18.0/{catalog_id}/products"
+        params = {
+            "access_token": access_token,
+            "fields": "id,name,description,price,image_url,availability"
+        }
+        
+        response = requests.get(url, params=params, timeout=10)
+        
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("data", [])
+        else:
+            print(f"❌ Meta error {response.status_code}: {response.text[:200]}")
+            return []
+    except Exception as e:
+        print(f"❌ Error fetching Meta products: {e}")
+        return []
 
 
 @app.delete("/chat/{client_id}/{user_id}")
