@@ -761,8 +761,12 @@ def _train_from_portal_products(client_id: str, products: list):
         
         # Create embeddings
         print(f"[3/4] Creating embeddings...")
-        client_config = ClientConfig(client_id)
-        ai_model = client_config.ai_model
+        
+        # Get AI model from client registry
+        client = client_manager.get_client(client_id)
+        ai_model = client.get("ai_model", "openai") if client else "openai"
+        
+        print(f"  ✓ Using AI model: {ai_model}")
         
         if ai_model == "gemini":
             embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
