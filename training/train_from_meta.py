@@ -55,43 +55,66 @@ def fetch_products_from_api(client_id: str, api_url: str):
 
 
 def products_to_documents(products: list):
-    """Convert products to documents with metadata for embedding."""
+    """Convert products to documents with metadata for embedding.
+    
+    Intelligently extracts product info from different API formats including Meta.
+    """
     from langchain_core.documents import Document
     
     documents = []
     
     for product in products:
-        product_name = product.get('name', 'Unknown')
-        product_id = product.get('id', '')
-        product_sku = product.get('sku', '')
-        product_price = product.get('price', '0')
+        # Intelligently extract product name
+        product_name = (product.get('name') or 
+                       product.get('title') or 
+                       product.get('product_name') or 
+                       'Unknown')
+        
+        product_id = str(product.get('id', ''))
+        product_sku = product.get('sku') or ''
+        product_price = (product.get('price') or 
+                        product.get('retail_price') or
+                        product.get('regular_price') or '0')
         
         text = f"Product: {product_name}\n"
         text += f"ID: {product_id}\n"
-        text += f"SKU: {product_sku}\n"
+        if product_sku:
+            text += f"SKU: {product_sku}\n"
         text += f"Price: ${product_price}\n"
         
-        if product.get('description'):
-            text += f"Description: {product.get('description')}\n"
+        # Try different description field names
+        description = (product.get('description') or 
+                      product.get('short_description') or '')
+        if description:
+            description = (description.replace("<p>", "")
+                                     .replace("</p>", "")
+                                     .replace("<br>", " ")
+                                     .replace("<br/>", " "))
+            text += f"Description: {description[:500]}\n"
         
-        if product.get('category'):
-            text += f"Category: {product.get('category')}\n"
+        if product.get('category') or product.get('categories'):
+            cat = product.get('category') or product.get('categories')
+            text += f"Category: {cat}\n"
         
         if product.get('tags'):
             text += f"Tags: {product.get('tags')}\n"
         
-        if product.get('inventory_quantity'):
-            text += f"Stock: {product.get('inventory_quantity')} units\n"
+        if product.get('inventory_quantity') or product.get('stock_quantity'):
+            stock = product.get('inventory_quantity') or product.get('stock_quantity')
+            text += f"Stock: {stock} units\n"
+        
+        if product.get('availability'):
+            text += f"Availability: {product.get('availability')}\n"
         
         # Add variants
         variants = product.get('variants', [])
         if variants:
             text += f"Available Variants:\n"
             for variant in variants:
-                title = variant.get('title', 'Default')
-                price = variant.get('price', product_price)
-                sku = variant.get('sku', '')
-                stock = variant.get('inventory_quantity', 0)
+                title = variant.get('name') or variant.get('title') or 'Default'
+                price = variant.get('price') or product_price
+                sku = variant.get('sku') or ''
+                stock = variant.get('inventory_quantity') or variant.get('stock_quantity') or 0
                 
                 text += f"  - {title}"
                 if sku:
@@ -103,16 +126,19 @@ def products_to_documents(products: list):
         
         text += "\n---\n"
         
-        doc = Document(
-            page_content=text,
-            metadata={
-                "product": product_name,
-                "product_id": product_id,
-                "sku": product_sku,
-                "price": f"${product_price}",
-                "category": product.get('category', '')
-            }
-        )
+        # Create metadata with only non-empty fields
+        metadata = {
+            "product": product_name,
+            "product_id": product_id,
+        }
+        if product_sku:
+            metadata["sku"] = product_sku
+        if product_price and product_price != '0':
+            metadata["price"] = f"${product_price}"
+        if product.get('category') or product.get('categories'):
+            metadata["category"] = str(product.get('category') or product.get('categories'))
+        
+        doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)
     
     return documents

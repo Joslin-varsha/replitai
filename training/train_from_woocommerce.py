@@ -72,44 +72,68 @@ def fetch_products_from_woocommerce(client_id: str):
 
 
 def products_to_documents(products: list):
-    """Convert products to documents with metadata for embedding."""
+    """Convert products to documents with metadata for embedding.
+    
+    Intelligently extracts product info from WooCommerce API format.
+    """
     from langchain_core.documents import Document
     
     documents = []
     
     for product in products:
-        product_name = product.get('name', 'Unknown')
-        product_id = product.get('id', '')
-        product_sku = product.get('sku', '')
-        product_price = product.get('price', '0')
+        # Intelligently extract product name
+        product_name = (product.get('name') or 
+                       product.get('title') or 
+                       product.get('product_name') or 
+                       'Unknown')
+        
+        product_id = str(product.get('id', ''))
+        product_sku = product.get('sku') or ''
+        
+        # WooCommerce uses 'price' field directly
+        product_price = (product.get('price') or 
+                        product.get('regular_price') or 
+                        product.get('sale_price') or '0')
         
         text = f"Product: {product_name}\n"
         text += f"ID: {product_id}\n"
-        text += f"SKU: {product_sku}\n"
+        if product_sku:
+            text += f"SKU: {product_sku}\n"
         text += f"Price: ${product_price}\n"
         
-        if product.get('description'):
-            description = product['description'].replace("<p>", "").replace("</p>", "").replace("<br>", " ")
-            text += f"Description: {description}\n"
+        # Try different description field names
+        description = (product.get('description') or 
+                      product.get('short_description') or '')
+        if description:
+            description = (description.replace("<p>", "")
+                                     .replace("</p>", "")
+                                     .replace("<br>", " ")
+                                     .replace("<br/>", " "))
+            text += f"Description: {description[:500]}\n"
         
-        if product.get('category'):
-            text += f"Category: {product.get('category')}\n"
+        # WooCommerce stores categories as objects
+        if product.get('categories'):
+            cats = product.get('categories')
+            if isinstance(cats, list) and len(cats) > 0:
+                cat_names = [c.get('name') for c in cats if isinstance(c, dict)]
+                text += f"Category: {', '.join(cat_names)}\n"
         
         if product.get('tags'):
             text += f"Tags: {product.get('tags')}\n"
         
-        if product.get('inventory_quantity'):
-            text += f"Stock: {product.get('inventory_quantity')} units\n"
+        # WooCommerce uses 'stock_quantity'
+        if product.get('stock_quantity') is not None:
+            text += f"Stock: {product.get('stock_quantity')} units\n"
         
-        # Add variants
-        variants = product.get('variants', [])
+        # Add variants (for variable products)
+        variants = product.get('variations', []) or product.get('variants', [])
         if variants:
             text += f"Available Variants:\n"
             for variant in variants:
-                title = variant.get('title', 'Default')
-                price = variant.get('price', product_price)
-                sku = variant.get('sku', '')
-                stock = variant.get('inventory_quantity', 0)
+                title = variant.get('name') or variant.get('title') or 'Default'
+                price = variant.get('price') or product_price
+                sku = variant.get('sku') or ''
+                stock = variant.get('stock_quantity') or variant.get('inventory_quantity') or 0
                 
                 text += f"  - {title}"
                 if sku:
@@ -121,16 +145,23 @@ def products_to_documents(products: list):
         
         text += "\n---\n"
         
-        doc = Document(
-            page_content=text,
-            metadata={
-                "product": product_name,
-                "product_id": product_id,
-                "sku": product_sku,
-                "price": f"${product_price}",
-                "category": product.get('category', '')
-            }
-        )
+        # Create metadata with only non-empty fields
+        metadata = {
+            "product": product_name,
+            "product_id": product_id,
+        }
+        if product_sku:
+            metadata["sku"] = product_sku
+        if product_price and product_price != '0':
+            metadata["price"] = f"${product_price}"
+        
+        if product.get('categories'):
+            cats = product.get('categories')
+            if isinstance(cats, list) and len(cats) > 0:
+                cat_names = [c.get('name') for c in cats if isinstance(c, dict)]
+                metadata["category"] = ', '.join(cat_names)
+        
+        doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)
     
     return documents
