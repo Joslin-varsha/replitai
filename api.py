@@ -687,16 +687,15 @@ def _train_from_portal_products(client_id: str, products: list):
         log_file = f"data/clients/{client_id}/training_log.txt"
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
         
-        log_messages = []
-        log_messages.append(f"\n{'='*60}")
-        log_messages.append(f"Training AI for {client_id} from Portal Products")
-        log_messages.append(f"{'='*60}\n")
-        
-        for msg in log_messages:
+        # Helper function to log to both console and file
+        def log_msg(msg):
             print(msg)
+            with open(log_file, "a") as f:
+                f.write(msg + "\n")
         
-        with open(log_file, "a") as f:
-            f.writelines([msg + "\n" for msg in log_messages])
+        log_msg(f"\n{'='*60}")
+        log_msg(f"Training AI for {client_id} from Portal Products")
+        log_msg(f"{'='*60}\n")
         
         # Import training utilities
         from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -707,7 +706,7 @@ def _train_from_portal_products(client_id: str, products: list):
         from client_config import ClientConfig
         import json
         
-        print(f"[1/4] Processing {len(products)} products from portal...")
+        log_msg(f"[1/4] Processing {len(products)} products from portal...")
         
         # Convert products to documents
         documents = []
@@ -756,25 +755,25 @@ def _train_from_portal_products(client_id: str, products: list):
             )
             documents.append(doc)
         
-        print(f"  ✓ Created {len(documents)} documents from products")
+        log_msg(f"  ✓ Created {len(documents)} documents from products")
         
         # Split into chunks
-        print(f"[2/4] Splitting into chunks...")
+        log_msg(f"[2/4] Splitting into chunks...")
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=1000,
             chunk_overlap=200
         )
         chunks = splitter.split_documents(documents)
-        print(f"  ✓ Created {len(chunks)} chunks")
+        log_msg(f"  ✓ Created {len(chunks)} chunks")
         
         # Create embeddings
-        print(f"[3/4] Creating embeddings...")
+        log_msg(f"[3/4] Creating embeddings...")
         
         # Get AI model from client registry
         client = client_manager.get_client(client_id)
         ai_model = client.get("ai_model", "openai") if client else "openai"
         
-        print(f"  ✓ Using AI model: {ai_model}")
+        log_msg(f"  ✓ Using AI model: {ai_model}")
         
         if ai_model == "gemini":
             embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
@@ -782,12 +781,12 @@ def _train_from_portal_products(client_id: str, products: list):
             embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
         
         # Create vector database
-        print(f"[4/4] Creating vector database...")
+        log_msg(f"[4/4] Creating vector database...")
         db_path = f"data/clients/{client_id}/chroma_db"
         
         # Ensure directory exists
         os.makedirs(db_path, exist_ok=True)
-        print(f"  ✓ Directory created: {db_path}")
+        log_msg(f"  ✓ Directory created: {db_path}")
         
         vectorstore = Chroma.from_documents(
             documents=chunks,
@@ -796,7 +795,7 @@ def _train_from_portal_products(client_id: str, products: list):
             collection_name="products"
         )
         
-        print(f"  ✓ Vectors stored in: {db_path}")
+        log_msg(f"  ✓ Vectors stored in: {db_path}")
         
         # Save metadata
         metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"
@@ -812,12 +811,12 @@ def _train_from_portal_products(client_id: str, products: list):
         with open(metadata_path, "w") as f:
             json.dump(metadata, f, indent=2)
         
-        print(f"  ✓ Metadata saved: {metadata_path}")
+        log_msg(f"  ✓ Metadata saved: {metadata_path}")
         
-        print(f"\n✅ Training Complete!")
-        print(f"   Products: {len(products)}")
-        print(f"   Chunks: {len(chunks)}")
-        print(f"{'='*60}\n")
+        log_msg(f"\n✅ Training Complete!")
+        log_msg(f"   Products: {len(products)}")
+        log_msg(f"   Chunks: {len(chunks)}")
+        log_msg(f"{'='*60}\n")
     
     except Exception as e:
         import traceback
