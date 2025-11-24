@@ -59,6 +59,31 @@ class ChatController:
             # Save user message
             self.memory.add_message(conversation_id, "user", message, client_id=client_id)
             
+            # Check if conversation is waiting for order ID
+            last_intent = context.get("last_intent")
+            if last_intent == "waiting_for_order_id":
+                # Check if this message is just a number (order ID)
+                order_id = self._extract_order_id(message)
+                if order_id:
+                    order_response = self._handle_order_tracking(client_id, order_id)
+                    if order_response:
+                        # Clear waiting intent
+                        self.memory.update_conversation_summary(conversation_id, None, None, client_id=client_id)
+                        # Save assistant response
+                        self.memory.add_message(
+                            conversation_id,
+                            "assistant",
+                            order_response["answer"],
+                            client_id=client_id
+                        )
+                        return {
+                            "success": True,
+                            "answer": order_response["answer"],
+                            "tools_used": [],
+                            "sources": [],
+                            "conversation_id": conversation_id
+                        }
+            
             # Check if user is asking to track an order (BEFORE RAG search)
             if self._is_order_tracking_request(message):
                 order_id = self._extract_order_id(message)
@@ -80,8 +105,9 @@ class ChatController:
                             "conversation_id": conversation_id
                         }
                 else:
-                    # User wants to track but didn't provide order number
+                    # User wants to track but didn't provide order number - set intent to waiting
                     response_text = "Sure! Please provide your order number, and I'll check the status for you."
+                    self.memory.update_conversation_summary(conversation_id, None, "waiting_for_order_id", client_id=client_id)
                     self.memory.add_message(conversation_id, "assistant", response_text, client_id=client_id)
                     return {
                         "success": True,
