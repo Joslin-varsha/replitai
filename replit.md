@@ -24,6 +24,8 @@ Data is stored in a `data/` directory, where each client (`data/clients/{client_
 
 Training scripts for products (`train_from_shopify.py`, `train_from_woocommerce.py`, `train_from_meta.py`, `train_from_excel.py`) ingest data, including product URLs and images. A dedicated script, `train_company_info.py`, allows for training general company information from text files. Both product and company information share the same per-client vector database.
 
+The system includes a **portal sync endpoint** (`/api/sync`) that integrates with external portals via a callback mechanism: portal calls `/api/sync`, we call the portal's product API, and automatically train received products. Configuration is managed through a simple `.env` file on the user's PC.
+
 The system is designed for scalability to 250+ customers, with easy backup, restore, and GDPR-compliant data deletion at the client level.
 
 ## External Dependencies

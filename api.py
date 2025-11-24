@@ -10,7 +10,6 @@ from typing import Optional, Dict, Any, List
 import os
 import sys
 import requests
-import json
 from dotenv import load_dotenv
 
 from chat_controller import ChatController
@@ -19,20 +18,8 @@ from client_manager import ClientManager
 # Add training scripts to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'training'))
 
+# Load .env file - reads PORTAL_API_URL and all other keys
 load_dotenv()
-
-# Load configuration from config.json
-def load_config():
-    """Load configuration from config.json file."""
-    try:
-        if os.path.exists("config.json"):
-            with open("config.json", "r") as f:
-                return json.load(f)
-    except Exception as e:
-        print(f"Warning: Could not load config.json: {e}")
-    return {}
-
-CONFIG = load_config()
 
 app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
 chat_controller = ChatController()
@@ -600,19 +587,15 @@ async def sync_products(client_id: str, background_tasks: BackgroundTasks):
                 error=f"Client '{client_id}' not found"
             )
         
-        # Get portal API URL from config.json or environment
-        portal_api_url = CONFIG.get("PORTAL_API_URL") or os.getenv("PORTAL_API_URL")
-        
-        # Debug logging
-        print(f"[DEBUG] PORTAL_API_URL: {portal_api_url}")
-        print(f"[DEBUG] Config loaded: {bool(CONFIG)}")
+        # Get portal API URL from .env file
+        portal_api_url = os.getenv("PORTAL_API_URL")
         
         if not portal_api_url:
-            print(f"[ERROR] PORTAL_API_URL not found in config.json or environment!")
+            print(f"[ERROR] PORTAL_API_URL not found in .env file!")
             return SyncResponse(
                 success=False,
                 client_id=client_id,
-                error="PORTAL_API_URL not configured in config.json. Check CONFIG section."
+                error="PORTAL_API_URL not configured in .env file. Add: PORTAL_API_URL=http://localhost/meta_commerce/getresult.php"
             )
         
         # Call portal API to get products
