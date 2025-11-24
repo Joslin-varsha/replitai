@@ -26,8 +26,10 @@ class OpenAIAgent:
                 from langchain_community.vectorstores import Chroma
                 self.vector_store = Chroma(
                     persist_directory=persist_directory,
-                    embedding_function=self._get_embeddings()
+                    embedding_function=self._get_embeddings(),
+                    collection_name="products"
                 )
+                print(f"[OPENAI] Loaded vector store from {persist_directory} (collection: products)")
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     
@@ -179,8 +181,10 @@ class GeminiAgent:
                     embedding_function=GoogleGenerativeAIEmbeddings(
                         model="models/embedding-001",
                         google_api_key=self.api_key
-                    )
+                    ),
+                    collection_name="products"
                 )
+                print(f"[GEMINI] Loaded vector store from {persist_directory} (collection: products)")
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     
