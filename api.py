@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
 import sys
+import requests
 from dotenv import load_dotenv
 
 from chat_controller import ChatController
