@@ -50,18 +50,26 @@ class ShopifyAdapter(EcommerceAdapter):
         self.store_name = store_name
         self.api_key = api_key
         self.api_secret = api_secret
-        self.base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01"
+        
+        if not store_name or not api_key:
+            print(f"[SHOPIFY ADAPTER ERROR] Missing credentials: store_name={store_name}, api_key={'set' if api_key else 'missing'}")
+        
+        self.base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01" if store_name else None
         self.headers = {
-            "X-Shopify-Access-Token": api_key,
+            "X-Shopify-Access-Token": api_key or "",
             "Content-Type": "application/json"
         }
     
     def get_order(self, order_id: str) -> Optional[Dict]:
         """Get order from Shopify."""
         try:
+            if not self.base_url or not self.api_key:
+                return None
+            
             url = f"{self.base_url}/orders/{order_id}.json"
             print(f"\n[SHOPIFY API] GET {url}")
-            print(f"[SHOPIFY API] Headers: X-Shopify-Access-Token: {self.api_key[:15]}...")
+            api_key_preview = f"{self.api_key[:15]}..." if self.api_key and len(self.api_key) > 15 else "***"
+            print(f"[SHOPIFY API] Headers: X-Shopify-Access-Token: {api_key_preview}")
             
             response = requests.get(
                 url,
@@ -513,26 +521,31 @@ class GenericAdapter(EcommerceAdapter):
 def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
     """Factory function to get the right adapter."""
     if platform_type == "shopify":
+        print(f"[ADAPTER] Shopify credentials received: {list(credentials.keys())}")
+        
         # Extract store name from various possible credential formats
         store_name = credentials.get("store_name")
         
         # Try to extract from store_url (format: https://ujz3xw-fj.myshopify.com)
         if not store_name and credentials.get("store_url"):
             store_url = credentials.get("store_url")
+            print(f"[ADAPTER] Extracting store name from store_url: {store_url}")
             if ".myshopify.com" in store_url:
-                store_name = store_url.split("//")[-1].split(".myshopify.com")[0]
+                # Extract: https://ujz3xw-fj.myshopify.com -> ujz3xw-fj
+                store_name = store_url.replace("https://", "").replace("http://", "").split(".myshopify.com")[0]
+                print(f"[ADAPTER] Extracted store_name: {store_name}")
         
         # Try to extract from api_url
         if not store_name and credentials.get("api_url"):
             api_url = credentials.get("api_url")
             if ".myshopify.com" in api_url:
-                store_name = api_url.split("//")[-1].split(".myshopify.com")[0]
+                store_name = api_url.replace("https://", "").replace("http://", "").split(".myshopify.com")[0]
         
         # Get API key from various possible fields
         api_key = credentials.get("api_key") or credentials.get("access_token")
         api_secret = credentials.get("api_secret") or ""
         
-        print(f"[ADAPTER] Initializing Shopify with store_name={store_name}, api_key={'*' * 8 if api_key else None}")
+        print(f"[ADAPTER] Shopify initialized: store_name={store_name}, has_api_key={bool(api_key)}, api_secret={bool(api_secret)}")
         return ShopifyAdapter(
             store_name=store_name,
             api_key=api_key,
