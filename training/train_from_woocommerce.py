@@ -31,7 +31,7 @@ load_dotenv()
 def fetch_products_from_woocommerce(client_id: str):
     """
     Fetch products directly from WooCommerce API using stored credentials.
-    Eliminates circular dependency by NOT calling the backend API.
+    Handles pagination to fetch ALL products (not just first page).
     """
     try:
         # Get client and credentials from manager
@@ -54,24 +54,39 @@ def fetch_products_from_woocommerce(client_id: str):
         site_url = site_url.rstrip("/")
         print(f"  → Connecting to WooCommerce site: {site_url}")
         
-        # Fetch products from WooCommerce REST API
-        url = f"{site_url}/wp-json/wc/v3/products"
+        # Fetch products from WooCommerce REST API with pagination
+        all_products = []
+        page = 1
+        per_page = 100  # Max allowed by WooCommerce
         
-        response = requests.get(
-            url,
-            auth=(consumer_key, consumer_secret),
-            timeout=30
-        )
+        while True:
+            url = f"{site_url}/wp-json/wc/v3/products?page={page}&per_page={per_page}"
+            
+            response = requests.get(
+                url,
+                auth=(consumer_key, consumer_secret),
+                timeout=30
+            )
+            
+            if response.status_code == 200:
+                products = response.json()
+                
+                if not products:
+                    # No more products on this page
+                    break
+                
+                all_products.extend(products)
+                print(f"  → Fetched page {page}: {len(products)} products (total: {len(all_products)})")
+                
+                page += 1
+            else:
+                print(f"  ❌ WooCommerce API Error on page {page}: {response.status_code}")
+                if response.text:
+                    print(f"     {response.text[:200]}")
+                break
         
-        if response.status_code == 200:
-            products = response.json()
-            print(f"  ✓ Fetched {len(products)} products from WooCommerce")
-            return products
-        else:
-            print(f"  ❌ WooCommerce API Error: {response.status_code}")
-            if response.text:
-                print(f"     {response.text[:200]}")
-            return []
+        print(f"  ✓ Fetched {len(all_products)} total products from WooCommerce")
+        return all_products
             
     except Exception as e:
         print(f"  ❌ Error fetching from WooCommerce: {e}")

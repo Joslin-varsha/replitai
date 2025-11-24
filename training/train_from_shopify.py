@@ -31,7 +31,7 @@ load_dotenv()
 def fetch_products_from_shopify(client_id: str):
     """
     Fetch products directly from Shopify API using stored credentials.
-    Eliminates circular dependency by NOT calling the backend API.
+    Handles pagination to fetch ALL products (not just first page).
     """
     try:
         # Get client and credentials from manager
@@ -55,25 +55,40 @@ def fetch_products_from_shopify(client_id: str):
         
         print(f"  → Connecting to Shopify store: {store_name}")
         
-        # Fetch products from Shopify REST API
+        # Fetch products from Shopify REST API with pagination
         headers = {
             "X-Shopify-Access-Token": access_token
         }
         
-        url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
+        all_products = []
+        page = 1
+        limit = 250  # Max allowed by Shopify
         
-        response = requests.get(url, headers=headers, timeout=30)
+        while True:
+            url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json?limit={limit}&page={page}"
+            
+            response = requests.get(url, headers=headers, timeout=30)
+            
+            if response.status_code == 200:
+                data = response.json()
+                products = data.get("products", [])
+                
+                if not products:
+                    # No more products on this page
+                    break
+                
+                all_products.extend(products)
+                print(f"  → Fetched page {page}: {len(products)} products (total: {len(all_products)})")
+                
+                page += 1
+            else:
+                print(f"  ❌ Shopify API Error on page {page}: {response.status_code}")
+                if response.text:
+                    print(f"     {response.text[:200]}")
+                break
         
-        if response.status_code == 200:
-            data = response.json()
-            products = data.get("products", [])
-            print(f"  ✓ Fetched {len(products)} products from Shopify")
-            return products
-        else:
-            print(f"  ❌ Shopify API Error: {response.status_code}")
-            if response.text:
-                print(f"     {response.text[:200]}")
-            return []
+        print(f"  ✓ Fetched {len(all_products)} total products from Shopify")
+        return all_products
             
     except Exception as e:
         print(f"  ❌ Error fetching from Shopify: {e}")
