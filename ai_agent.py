@@ -82,16 +82,32 @@ class OpenAIAgent:
                 }
             ])
             
-            # Extract sources from documents
+            # Extract sources from documents as dictionaries
             sources = []
             for doc in docs:
-                # Try to extract product name from metadata or content
+                # Extract product info from content and metadata
+                source_dict = {}
+                
                 if hasattr(doc, 'metadata') and doc.metadata:
-                    sources.append(doc.metadata.get('source', 'Product'))
-                else:
-                    # Extract first line as source
-                    first_line = doc.page_content.split('\n')[0]
-                    sources.append(first_line[:100])  # First 100 chars
+                    source_dict = doc.metadata.copy()
+                
+                # Parse product info from content
+                content_lines = doc.page_content.split('\n')
+                for line in content_lines[:5]:  # First 5 lines for key info
+                    if ':' in line:
+                        key, value = line.split(':', 1)
+                        key = key.strip().lower()
+                        value = value.strip()
+                        if value and value != '-':
+                            source_dict[key] = value
+                
+                # Ensure we have at least a name/description
+                if not source_dict.get('name') and not source_dict.get('product'):
+                    first_line = content_lines[0] if content_lines else 'Product'
+                    source_dict['name'] = first_line[:100]
+                
+                if source_dict:
+                    sources.append(source_dict)
             
             return {
                 "answer": response,
@@ -179,14 +195,31 @@ class GeminiAgent:
                 }
             ])
             
-            # Extract sources from documents
+            # Extract sources from documents as dictionaries
             sources = []
             for doc in docs:
+                source_dict = {}
+                
                 if hasattr(doc, 'metadata') and doc.metadata:
-                    sources.append(doc.metadata.get('source', 'Product'))
-                else:
-                    first_line = doc.page_content.split('\n')[0]
-                    sources.append(first_line[:100])
+                    source_dict = doc.metadata.copy()
+                
+                # Parse product info from content
+                content_lines = doc.page_content.split('\n')
+                for line in content_lines[:5]:
+                    if ':' in line:
+                        key, value = line.split(':', 1)
+                        key = key.strip().lower()
+                        value = value.strip()
+                        if value and value != '-':
+                            source_dict[key] = value
+                
+                # Ensure we have at least a name
+                if not source_dict.get('name') and not source_dict.get('product'):
+                    first_line = content_lines[0] if content_lines else 'Product'
+                    source_dict['name'] = first_line[:100]
+                
+                if source_dict:
+                    sources.append(source_dict)
             
             return {
                 "answer": response,
