@@ -683,9 +683,20 @@ async def sync_products(client_id: str, background_tasks: BackgroundTasks):
 def _train_from_portal_products(client_id: str, products: list):
     """Train products received from portal API in background."""
     try:
-        print(f"\n{'='*60}")
-        print(f"Training AI for {client_id} from Portal Products")
-        print(f"{'='*60}\n")
+        # Create log file for training
+        log_file = f"data/clients/{client_id}/training_log.txt"
+        os.makedirs(os.path.dirname(log_file), exist_ok=True)
+        
+        log_messages = []
+        log_messages.append(f"\n{'='*60}")
+        log_messages.append(f"Training AI for {client_id} from Portal Products")
+        log_messages.append(f"{'='*60}\n")
+        
+        for msg in log_messages:
+            print(msg)
+        
+        with open(log_file, "a") as f:
+            f.writelines([msg + "\n" for msg in log_messages])
         
         # Import training utilities
         from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -762,6 +773,10 @@ def _train_from_portal_products(client_id: str, products: list):
         print(f"[4/4] Creating vector database...")
         db_path = f"data/clients/{client_id}/chroma_db"
         
+        # Ensure directory exists
+        os.makedirs(db_path, exist_ok=True)
+        print(f"  ✓ Directory created: {db_path}")
+        
         vectorstore = Chroma.from_documents(
             documents=chunks,
             embedding=embeddings,
@@ -772,6 +787,9 @@ def _train_from_portal_products(client_id: str, products: list):
         print(f"  ✓ Vectors stored in: {db_path}")
         
         # Save metadata
+        metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"
+        os.makedirs(os.path.dirname(metadata_path), exist_ok=True)
+        
         metadata = {
             "products_trained": len(products),
             "product_ids": [str(p.get('product_id')) for p in products],
@@ -779,8 +797,10 @@ def _train_from_portal_products(client_id: str, products: list):
             "training_source": "portal_api"
         }
         
-        with open(f"data/clients/{client_id}/portal_products_metadata.json", "w") as f:
+        with open(metadata_path, "w") as f:
             json.dump(metadata, f, indent=2)
+        
+        print(f"  ✓ Metadata saved: {metadata_path}")
         
         print(f"\n✅ Training Complete!")
         print(f"   Products: {len(products)}")
@@ -789,8 +809,16 @@ def _train_from_portal_products(client_id: str, products: list):
     
     except Exception as e:
         import traceback
-        print(f"\n❌ Training failed for {client_id}: {str(e)}")
+        error_msg = f"\n❌ Training failed for {client_id}: {str(e)}"
+        print(error_msg)
         traceback.print_exc()
+        
+        # Also log to file
+        log_file = f"data/clients/{client_id}/training_log.txt"
+        os.makedirs(os.path.dirname(log_file), exist_ok=True)
+        with open(log_file, "a") as f:
+            f.write(error_msg + "\n")
+            f.write(traceback.format_exc() + "\n")
 
 
 @app.delete("/chat/{client_id}/{user_id}")
