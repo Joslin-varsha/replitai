@@ -171,70 +171,127 @@ class ChatController:
         return None
     
     def _handle_order_tracking(self, client_id: str, order_id: str) -> Optional[Dict[str, str]]:
-        """Get order status from database.
+        """Get order status from platform API (or database for Meta).
         
-        Searches tool_executions for create_order calls and returns order info.
+        For Shopify/WooCommerce: Calls their API
+        For Meta/Custom: Checks our database
         """
         try:
-            import sqlite3
+            from client_manager import ClientManager
+            from ecommerce_adapter import get_adapter
             
-            db_path = f"data/clients/{client_id}/conversations.db"
-            if not os.path.exists(db_path):
-                return None
+            # Get client configuration
+            manager = ClientManager()
+            client = manager.get_client(client_id)
             
-            conn = sqlite3.connect(db_path)
-            cursor = conn.cursor()
+            if not client:
+                return {"answer": "Client configuration not found."}
             
-            # Search for create_order or create_multi_item_order tool execution
-            cursor.execute("""
-                SELECT arguments, result, created_at FROM tool_executions
-                WHERE tool_name IN ('create_order', 'create_multi_item_order')
-                ORDER BY created_at DESC
-                LIMIT 50
-            """)
+            platform = client.get("platform", "").lower()
+            creds = client.get("platform_credentials", {})
             
-            results = cursor.fetchall()
-            conn.close()
-            
-            # Search through results for matching order ID
-            for args_str, result_str, created_at in results:
+            # ===== SHOPIFY =====
+            if platform == "shopify":
                 try:
-                    args = json.loads(args_str) if args_str else {}
-                    result = json.loads(result_str) if result_str else {}
+                    adapter = get_adapter("shopify", creds)
+                    if not adapter:
+                        return {"answer": "Shopify credentials not configured. Please contact support."}
                     
-                    # Check if result contains our order ID
-                    result_order_id = result.get("order_number", result.get("order_id", ""))
-                    if str(result_order_id) == str(order_id):
-                        # Found matching order!
-                        status = result.get("status", "confirmed")
+                    order = adapter.get_order(order_id)
+                    if order:
                         answer = f"✅ Order #{order_id} found!\n\n"
-                        answer += f"Status: {status}\n"
-                        
-                        if result.get("items"):
-                            answer += f"Items: {len(result['items'])} product(s)\n"
-                        
-                        if result.get("total"):
-                            answer += f"Total: {result['total']}\n"
-                        
-                        if result.get("shipping_address"):
-                            answer += f"Shipping to: {result['shipping_address']}\n"
-                        
-                        answer += f"\nOrderDate: {created_at}"
-                        
+                        answer += f"Status: {order.get('status', 'unknown')}\n"
+                        answer += f"Total: {order.get('total_price', 'N/A')}\n"
+                        if order.get('items'):
+                            answer += f"Items: {len(order['items'])} product(s)\n"
+                        answer += f"Fulfillment: {order.get('fulfillment_status', 'Pending')}"
                         return {"answer": answer}
-                except:
-                    continue
+                    else:
+                        return {"answer": f"❌ Order #{order_id} not found on Shopify. Please check the order number."}
+                except Exception as e:
+                    print(f"Shopify order tracking error: {e}")
+                    return {"answer": f"Error checking Shopify order: {str(e)}"}
             
-            # Order not found
-            return {
-                "answer": f"❌ I couldn't find order #{order_id}. Please check the order number and try again."
-            }
+            # ===== WOOCOMMERCE =====
+            elif platform == "woocommerce":
+                try:
+                    adapter = get_adapter("woocommerce", creds)
+                    if not adapter:
+                        return {"answer": "WooCommerce credentials not configured. Please contact support."}
+                    
+                    order = adapter.get_order(order_id)
+                    if order:
+                        answer = f"✅ Order #{order_id} found!\n\n"
+                        answer += f"Status: {order.get('status', 'unknown')}\n"
+                        answer += f"Total: {order.get('total', 'N/A')}\n"
+                        if order.get('items'):
+                            answer += f"Items: {len(order['items'])} product(s)\n"
+                        answer += f"Shipping Status: {order.get('shipping_status', 'Pending')}"
+                        return {"answer": answer}
+                    else:
+                        return {"answer": f"❌ Order #{order_id} not found on WooCommerce. Please check the order number."}
+                except Exception as e:
+                    print(f"WooCommerce order tracking error: {e}")
+                    return {"answer": f"Error checking WooCommerce order: {str(e)}"}
+            
+            # ===== META or CUSTOM: Check our database =====
+            else:
+                import sqlite3
+                
+                db_path = f"data/clients/{client_id}/conversations.db"
+                if not os.path.exists(db_path):
+                    return {"answer": "No orders found in our records."}
+                
+                conn = sqlite3.connect(db_path)
+                cursor = conn.cursor()
+                
+                # Search for create_order or create_multi_item_order tool execution
+                cursor.execute("""
+                    SELECT arguments, result, created_at FROM tool_executions
+                    WHERE tool_name IN ('create_order', 'create_multi_item_order')
+                    ORDER BY created_at DESC
+                    LIMIT 50
+                """)
+                
+                results = cursor.fetchall()
+                conn.close()
+                
+                # Search through results for matching order ID
+                for args_str, result_str, created_at in results:
+                    try:
+                        result = json.loads(result_str) if result_str else {}
+                        
+                        # Check if result contains our order ID
+                        result_order_id = result.get("order_number", result.get("order_id", ""))
+                        if str(result_order_id) == str(order_id):
+                            # Found matching order!
+                            status = result.get("status", "confirmed")
+                            answer = f"✅ Order #{order_id} found!\n\n"
+                            answer += f"Status: {status}\n"
+                            
+                            if result.get("items"):
+                                answer += f"Items: {len(result['items'])} product(s)\n"
+                            
+                            if result.get("total"):
+                                answer += f"Total: {result['total']}\n"
+                            
+                            if result.get("shipping_address"):
+                                answer += f"Shipping to: {result['shipping_address']}\n"
+                            
+                            answer += f"Order Date: {created_at}"
+                            
+                            return {"answer": answer}
+                    except:
+                        continue
+                
+                # Order not found
+                return {"answer": f"❌ Order #{order_id} not found. Please check the order number."}
             
         except Exception as e:
             print(f"Error in order tracking: {e}")
-            return {
-                "answer": f"I apologize, but I couldn't look up that order. Please try again later."
-            }
+            import traceback
+            traceback.print_exc()
+            return {"answer": f"I apologize, but I couldn't look up that order. Please try again later."}
     
     def _process_with_function_calling(
         self,

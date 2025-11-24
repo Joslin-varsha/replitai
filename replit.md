@@ -15,19 +15,41 @@ This is an **enterprise-ready SaaS chatbot** designed to serve **250+ customers*
 - **Client management**: Manual pre-registration via `manage_clients.py` script (also supports auto-creation)
 - **Documentation**: Single comprehensive guide (COMPLETE_PROJECT_API_GUIDE.md)
 
+## Recent Changes (Session: Nov 24, 2025)
+
+✅ **Order Tracking - Platform API Integration**
+- Shopify/WooCommerce orders checked via platform API
+- Meta/Custom orders checked from our database only
+- No product sources in order tracking responses (fixed bug)
+
+✅ **Product URLs & Images**
+- All training scripts now capture product URLs
+- All training scripts now capture first product image
+- Sources include: `product`, `price`, `vendor`, `url`, `image`, `product_id`
+
+✅ **Order Tracking Detection**
+- Automatically detects order tracking requests
+- Extracts order ID from multiple formats (#123456, order 123456, just 123456)
+- Routes to correct data source (platform API or database)
+
 ## Project Architecture
 
 ### Core Files
 ```
 ├── api.py                         # FastAPI server (main entry point)
-├── chat_controller.py             # RAG router + agentic AI core
+├── chat_controller.py             # RAG router + agentic AI core + order tracking
 ├── conversation_memory.py         # Per-client SQLite persistence
 ├── client_config.py               # Client configuration manager
 ├── client_manager.py              # Client registry + platform/credentials
 ├── ai_agent.py                    # AI agent wrapper (OpenAI/Gemini)
 ├── ecommerce_tools.py             # E-commerce tools utilities
-├── ecommerce_adapter.py           # Platform routing & search adapter
+├── ecommerce_adapter.py           # Platform routing & order status API
 ├── manage_clients.py              # CLI tool to pre-register clients WITH platform tracking
+├── training/
+│   ├── train_from_shopify.py      # Shopify product ingestion (with URLs & images)
+│   ├── train_from_woocommerce.py  # WooCommerce product ingestion (with URLs & images)
+│   ├── train_from_meta.py         # Meta product ingestion (with URLs & images)
+│   └── train_from_excel.py        # Custom Excel ingestion
 ├── requirements.txt               # Python dependencies
 └── replit.md                      # This file
 ```
