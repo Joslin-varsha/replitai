@@ -589,7 +589,12 @@ async def sync_products(client_id: str, background_tasks: BackgroundTasks):
         # Get portal API URL from client metadata or environment
         portal_api_url = os.getenv("PORTAL_API_URL")
         
+        # Debug logging
+        print(f"[DEBUG] PORTAL_API_URL from env: {portal_api_url}")
+        print(f"[DEBUG] All env vars: {list(os.environ.keys())[:10]}")
+        
         if not portal_api_url:
+            print(f"[ERROR] PORTAL_API_URL not found in environment!")
             return SyncResponse(
                 success=False,
                 client_id=client_id,
