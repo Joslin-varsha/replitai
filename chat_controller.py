@@ -682,6 +682,7 @@ Always be helpful, professional, patient, and conversational."""
         client_info = manager.get_client(client_id)
         
         if not client_info:
+            print(f"[RAG DEBUG] Client {client_id} not found in registry")
             return None
         
         ai_model = client_info.get("ai_model", "openai")
@@ -692,18 +693,33 @@ Always be helpful, professional, patient, and conversational."""
             vector_store_path = f"data/clients/{client_id}/chroma_db"
         
         # Check if vector store exists
-        if not os.path.exists(vector_store_path):
+        exists = os.path.exists(vector_store_path)
+        print(f"[RAG DEBUG] Client: {client_id}")
+        print(f"[RAG DEBUG] Vector store path: {vector_store_path}")
+        print(f"[RAG DEBUG] Path exists: {exists}")
+        
+        if not exists:
+            print(f"[RAG DEBUG] ⚠️ Vector store NOT found - falling back to direct chat")
             return None
+        
+        print(f"[RAG DEBUG] ✓ Vector store found! Using {ai_model} model")
         
         if ai_model == "openai":
             api_key = os.getenv("OPENAI_API_KEY")
             if api_key:
-                return OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
+                print(f"[RAG DEBUG] Loading OpenAIAgent...")
+                agent = OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
+                print(f"[RAG DEBUG] ✓ OpenAIAgent loaded. Vector store status: {agent.vector_store is not None}")
+                return agent
         elif ai_model == "gemini":
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
-                return GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
+                print(f"[RAG DEBUG] Loading GeminiAgent...")
+                agent = GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
+                print(f"[RAG DEBUG] ✓ GeminiAgent loaded. Vector store status: {agent.vector_store is not None}")
+                return agent
         
+        print(f"[RAG DEBUG] ⚠️ No API key found for {ai_model}")
         return None
     
     def _build_message_history(self, context: Dict) -> List[Dict]:
