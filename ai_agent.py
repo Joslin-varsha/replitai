@@ -83,29 +83,29 @@ class OpenAIAgent:
                 print(f"[OPENAI_RAG] ✓ Similarity search returned {len(docs)} documents")
             
             # Smart filtering:
-            # 1. Check if we have exact matches (same product appearing multiple times)
-            # 2. Exact match → return ALL exact matches
+            # 1. Check if search query keywords appear in product names (exact match)
+            # 2. Exact match → return ALL products with exact keywords
             # 3. No exact match → return ALL related products
             
-            # Extract product IDs to detect exact matches
-            product_ids = {}
+            # Extract key search terms from question (ignore common words)
+            search_terms = question.lower().split()
+            common_words = {'need', 'want', 'show', 'do', 'you', 'have', 'for', 'a', 'an', 'the', 'me', 'i', 'find', 'looking'}
+            search_keywords = [term.strip('?!.,') for term in search_terms if term.lower() not in common_words and len(term) > 2]
+            
+            print(f"[OPENAI_RAG] Search keywords: {search_keywords}")
+            
+            # Check each document for exact matches
+            exact_match_indices = []
             for i, doc in enumerate(docs):
-                prod_id = doc.metadata.get('product_id', '')
-                if prod_id:
-                    if prod_id not in product_ids:
-                        product_ids[prod_id] = []
-                    product_ids[prod_id].append(i)
+                product_name = doc.metadata.get('product', '').lower()
+                # Check if any search keyword appears in product name
+                if any(keyword.lower() in product_name for keyword in search_keywords):
+                    exact_match_indices.append(i)
             
-            # Check if we have exact matches (same product_id multiple times)
-            exact_product_ids = [pid for pid, indices in product_ids.items() if len(indices) > 1]
-            
-            if exact_product_ids:
+            if exact_match_indices:
                 # Exact match found - return ALL exact matches
-                print(f"[OPENAI_RAG] ✓ Found exact matches for product IDs: {exact_product_ids}")
-                exact_doc_indices = []
-                for pid in exact_product_ids:
-                    exact_doc_indices.extend(product_ids[pid])
-                docs_for_sources = [docs[i] for i in sorted(set(exact_doc_indices))]
+                print(f"[OPENAI_RAG] ✓ Found {len(exact_match_indices)} exact matches")
+                docs_for_sources = [docs[i] for i in exact_match_indices]
                 print(f"[OPENAI_RAG] Returning {len(docs_for_sources)} exact match documents")
             else:
                 # No exact match - return ALL retrieved products for user to pick
@@ -257,28 +257,26 @@ class GeminiAgent:
                 docs = self.vector_store.similarity_search(question, k=10)
             
             # Smart filtering:
-            # 1. Check if we have exact matches (same product appearing multiple times)
-            # 2. Exact match → return ALL exact matches
+            # 1. Check if search query keywords appear in product names (exact match)
+            # 2. Exact match → return ALL products with exact keywords
             # 3. No exact match → return ALL related products
             
-            # Extract product IDs to detect exact matches
-            product_ids = {}
+            # Extract key search terms from question (ignore common words)
+            search_terms = question.lower().split()
+            common_words = {'need', 'want', 'show', 'do', 'you', 'have', 'for', 'a', 'an', 'the', 'me', 'i', 'find', 'looking'}
+            search_keywords = [term.strip('?!.,') for term in search_terms if term.lower() not in common_words and len(term) > 2]
+            
+            # Check each document for exact matches
+            exact_match_indices = []
             for i, doc in enumerate(docs):
-                prod_id = doc.metadata.get('product_id', '')
-                if prod_id:
-                    if prod_id not in product_ids:
-                        product_ids[prod_id] = []
-                    product_ids[prod_id].append(i)
+                product_name = doc.metadata.get('product', '').lower()
+                # Check if any search keyword appears in product name
+                if any(keyword.lower() in product_name for keyword in search_keywords):
+                    exact_match_indices.append(i)
             
-            # Check if we have exact matches (same product_id multiple times)
-            exact_product_ids = [pid for pid, indices in product_ids.items() if len(indices) > 1]
-            
-            if exact_product_ids:
+            if exact_match_indices:
                 # Exact match found - return ALL exact matches
-                exact_doc_indices = []
-                for pid in exact_product_ids:
-                    exact_doc_indices.extend(product_ids[pid])
-                docs_for_sources = [docs[i] for i in sorted(set(exact_doc_indices))]
+                docs_for_sources = [docs[i] for i in exact_match_indices]
             else:
                 # No exact match - return ALL retrieved products for user to pick
                 docs_for_sources = docs
