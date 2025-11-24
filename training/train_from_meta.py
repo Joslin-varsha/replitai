@@ -1,6 +1,17 @@
 """
 Train Client AI from Meta Product Database
-Calls your backend API to fetch Meta products (from your synced database)
+
+ARCHITECTURE: VIA BACKEND API
+- Calls YOUR BACKEND API at /api/products?client_id=X&platform=meta
+- Backend API then calls Meta Catalog API
+- Returns products from Meta to training script
+- Backend handles Meta authentication
+
+Flow:
+    training script → /api/products → backend Meta API → Meta Catalog → products
+
+Usage:
+    python training/train_from_meta.py meta_store_1 http://localhost:5000
 """
 
 import sys

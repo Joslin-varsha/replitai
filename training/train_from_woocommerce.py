@@ -1,6 +1,13 @@
 """
 Train Client AI from WooCommerce Product Catalog
-Calls your backend API to fetch WooCommerce products (synced to your database)
+
+ARCHITECTURE: DIRECT API
+- Fetches products DIRECTLY from WooCommerce (not via backend)
+- Uses stored credentials: site_url + consumer_key + consumer_secret
+- No circular dependencies, no backend API calls needed
+
+Usage:
+    python training/train_from_woocommerce.py woo_store_1
 """
 
 import sys

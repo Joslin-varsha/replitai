@@ -383,9 +383,23 @@ curl -X DELETE http://localhost:5000/chat/walmart/+1-555-0123
 
 5. **Deploy**: Push to production server
 
+## Platform Integration Defaults
+
+### Architecture Pattern (SET IN CODE)
+- **Shopify**: Direct API call (training script fetches from Shopify)
+- **WooCommerce**: Direct API call (training script fetches from WooCommerce)  
+- **Meta**: Backend API call (training script calls YOUR `/api/products`, backend calls Meta)
+
+**Why?**
+- Shopify/WooCommerce have public REST APIs → fetch directly
+- Meta requires authentication → backend handles it, training script uses backend API
+
+See `data/PLATFORM_DEFAULTS.md` for detailed flow diagrams.
+
 ## Support
 
 For complete information, see:
+- **data/PLATFORM_DEFAULTS.md** - Architecture & platform flow diagrams (SET DEFAULT)
 - **PLATFORM_AND_CREDENTIALS.md** - Platform tracking & credential storage
 - **PER_CLIENT_DATABASE_GUIDE.md** - Complete database & client reference
 - **COMPLETE_PROJECT_API_GUIDE.md** - Full API endpoints and examples

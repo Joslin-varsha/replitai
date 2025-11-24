@@ -1,6 +1,13 @@
 """
 Train Client AI from Shopify Product Catalog
-Calls your backend API to fetch Shopify products (synced to your database)
+
+ARCHITECTURE: DIRECT API
+- Fetches products DIRECTLY from Shopify (not via backend)
+- Uses stored credentials: store_url + access_token
+- No circular dependencies, no backend API calls needed
+
+Usage:
+    python training/train_from_shopify.py shopify_store_1
 """
 
 import sys
