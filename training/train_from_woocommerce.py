@@ -183,6 +183,18 @@ def products_to_documents(products: list):
                 cat_names = [c.get('name') for c in cats if isinstance(c, dict)]
                 metadata["category"] = ', '.join(cat_names)
         
+        # Add product URL (WooCommerce permalink)
+        if product.get('permalink'):
+            metadata["url"] = product.get('permalink')
+        
+        # Add image URL (first image if available)
+        if product.get('image') and isinstance(product.get('image'), dict) and product.get('image').get('src'):
+            metadata["image"] = product.get('image').get('src')
+        elif product.get('images') and isinstance(product.get('images'), list) and len(product.get('images', [])) > 0:
+            first_image = product.get('images')[0]
+            if isinstance(first_image, dict) and first_image.get('src'):
+                metadata["image"] = first_image.get('src')
+        
         doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)
     

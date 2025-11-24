@@ -203,6 +203,18 @@ def products_to_documents(products: list):
         if product.get('category') or product.get('categories'):
             metadata["category"] = str(product.get('category') or product.get('categories'))
         
+        # Add product URL (Shopify format: store.myshopify.com/products/handle)
+        if product.get('handle'):
+            store_name = (creds.get("store_url") or "").replace("https://", "").replace(".myshopify.com", "")
+            if store_name:
+                metadata["url"] = f"https://{store_name}.myshopify.com/products/{product.get('handle')}"
+        
+        # Add image URL (first image if available)
+        if product.get('image') and product.get('image').get('src'):
+            metadata["image"] = product.get('image').get('src')
+        elif product.get('images') and len(product.get('images', [])) > 0:
+            metadata["image"] = product.get('images')[0].get('src', '')
+        
         doc = Document(page_content=text, metadata=metadata)
         documents.append(doc)
     

@@ -99,7 +99,7 @@ class OpenAIAgent:
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
                 
-                # Only include standard fields: product, price, product_id, vendor
+                # Only include standard fields: product, price, product_id, vendor, url, image
                 clean_source = {}
                 if source_dict.get('product'):
                     clean_source['product'] = source_dict['product']
@@ -109,6 +109,10 @@ class OpenAIAgent:
                     clean_source['price'] = source_dict['price']
                 if source_dict.get('vendor'):
                     clean_source['vendor'] = source_dict['vendor']
+                if source_dict.get('url'):
+                    clean_source['url'] = source_dict['url']
+                if source_dict.get('image'):
+                    clean_source['image'] = source_dict['image']
                 
                 # If missing product name, extract from content
                 if not clean_source.get('product'):
@@ -222,7 +226,7 @@ class GeminiAgent:
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
                 
-                # Only include standard fields: product, price, product_id, vendor
+                # Only include standard fields: product, price, product_id, vendor, url, image
                 clean_source = {}
                 if source_dict.get('product'):
                     clean_source['product'] = source_dict['product']
@@ -232,6 +236,10 @@ class GeminiAgent:
                     clean_source['price'] = source_dict['price']
                 if source_dict.get('vendor'):
                     clean_source['vendor'] = source_dict['vendor']
+                if source_dict.get('url'):
+                    clean_source['url'] = source_dict['url']
+                if source_dict.get('image'):
+                    clean_source['image'] = source_dict['image']
                 
                 # If missing product name, extract from content
                 if not clean_source.get('product'):
