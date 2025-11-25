@@ -36,8 +36,8 @@ localPort = 5000
 externalPort = 80
 
 [deployment]
-deploymentTarget = "vm"
-run = ["python", "src/main.py"]
+deploymentTarget = "autoscale"
+run = ["python", "api.py"]
 
 [userenv]
 
