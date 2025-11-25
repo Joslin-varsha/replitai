@@ -1,0 +1,40 @@
+ValueError: Could not connect to tenant default_tenant. Are you sure it exists?
+2025-11-25 12:58:20 ============================================================
+2025-11-25 12:58:20 Training Company Info for meta_store_1
+2025-11-25 12:58:20 ============================================================
+2025-11-25 12:58:20 [1/3] Splitting company info into chunks...
+2025-11-25 12:58:20   ? Created 85 chunks
+2025-11-25 12:58:20 [2/3] Creating embeddings...
+2025-11-25 12:58:20 [3/3] Storing in vector database...
+2025-11-25 12:58:20 [INTENT AI] Message: 'I need black tshirt' -> Intent: 'product_search'
+2025-11-25 12:58:20 [RAG DEBUG] Client: meta_store_1
+2025-11-25 12:58:20 [RAG DEBUG] Vector store path: data/clients/meta_store_1/chroma_db
+2025-11-25 12:58:20 [RAG DEBUG] Path exists: True
+2025-11-25 12:58:20 [RAG DEBUG] ? Vector store found! Using openai model
+2025-11-25 12:58:20 [RAG DEBUG] Loading OpenAIAgent...
+2025-11-25 12:58:20 [1/4] Processing 2 products from portal...
+2025-11-25 12:58:20   ? Created 2 documents from products
+2025-11-25 12:58:20 [2/4] Splitting into chunks...
+2025-11-25 12:58:20   ? Created 2 chunks
+2025-11-25 12:58:20 [3/4] Creating embeddings...
+2025-11-25 12:58:20   ? Using AI model: openai
+2025-11-25 12:58:20 [4/4] Creating vector database...
+2025-11-25 12:58:20   ? Directory created: data/clients/meta_store_1/chroma_db
+2025-11-25 12:58:20 ? Error training company info: Could not connect to tenant default_tenant. Are you sure it exists?
+2025-11-25 12:58:20 ? Training failed for meta_store_1: Could not connect to tenant default_tenant. Are you sure it exists?
+2025-11-25 12:58:20 [OPENAI] Loaded 'products' collection from data/clients/meta_store_1/chroma_db
+2025-11-25 12:58:20 [OPENAI] Also loaded 'company_info' collection
+2025-11-25 12:58:20 [RAG DEBUG] ? OpenAIAgent loaded. Vector store status: True
+2025-11-25 12:58:20 [OPENAI_RAG] Starting answer_question: 'I need black tshirt'
+2025-11-25 12:58:20 [OPENAI_RAG] Vector store exists: True
+2025-11-25 12:58:20 [OPENAI_RAG] Attempting MMR search...
+2025-11-25 12:58:20 [OPENAI_RAG] ? MMR search returned 0 documents
+2025-11-25 12:58:20 [OPENAI_RAG] Search question: 'I need black tshirt'
+2025-11-25 12:58:20 [OPENAI_RAG] Search keywords: ['black', 'tshirt']
+2025-11-25 12:58:20 [OPENAI_RAG] Exact match indices: []
+2025-11-25 12:58:20 [OPENAI_RAG] No exact matches found, attempting fuzzy matching...
+2025-11-25 12:58:20 [OPENAI_RAG] No fuzzy matches - returning all 0 related products
+2025-11-25 12:58:20 [OPENAI_RAG] Using top 0 documents for LLM context, 0 for sources
+2025-11-25 12:58:20 [OPENAI_RAG] Extracting sources from top 0 documents...
+2025-11-25 12:58:20 [OPENAI_RAG] ? Final unique sources extracted: 0
+2025-11-25 12:58:20 INFO:     169.254.169.126:35708 - "POST /chat HTTP/1.1" 200 OK
