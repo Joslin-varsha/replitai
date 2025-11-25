@@ -777,9 +777,15 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"  ✓ Using AI model: {ai_model}")
         
         if ai_model == "gemini":
-            embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
+            embeddings = GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",
+                google_api_key=os.getenv("GEMINI_API_KEY")
+            )
         else:
-            embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+            embeddings = OpenAIEmbeddings(
+                model="text-embedding-3-small",
+                api_key=os.getenv("OPENAI_API_KEY")
+            )
         
         # Create vector database
         log_msg(f"[4/4] Creating vector database...")
