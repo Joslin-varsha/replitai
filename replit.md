@@ -33,6 +33,25 @@ The system is designed for scalability to 250+ customers, with easy backup, rest
 
 ## Recent Changes (Nov 25, 2025)
 
+### ✅ ChromaDB Collection Separation - COMPLETED
+
+**Critical Fix:** Products and company info were being stored in the same default collection, causing overwrites!
+
+**Solution:** Now using separate named collections:
+- `products` collection → for all product data (Shopify, WooCommerce, Meta, Excel)
+- `company_info` collection → for company knowledge/FAQs
+
+**Files Modified:**
+- `api.py`: Added `collection_name="products"` and `collection_name="company_info"` to training functions
+- `ai_agent.py`: Load `products` collection explicitly, also load `company_info` if available
+- `training/train_from_shopify.py`: Added `collection_name="products"`
+- `training/train_from_woocommerce.py`: Added `collection_name="products"`
+- `training/train_from_meta.py`: Added `collection_name="products"`
+- `training/train_from_excel.py`: Added `collection_name="products"`
+- `training/train_company_info.py`: Added `collection_name="company_info"`
+
+**Impact:** After this fix, you must re-train both products and company info to use the new collections.
+
 ### ✅ Dual-Strategy Product Matching - COMPLETED
 
 **Features Implemented:**

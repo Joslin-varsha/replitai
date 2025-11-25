@@ -115,7 +115,8 @@ def train_company_info(client_id: str, txt_file: str = None):
         texts=chunks,
         embedding=embeddings,
         metadatas=metadatas,
-        persist_directory=chroma_path
+        persist_directory=chroma_path,
+        collection_name="company_info"
     )
     
     vector_store.persist()

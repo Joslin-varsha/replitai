@@ -120,7 +120,8 @@ def train_from_excel(client_id: str, excel_path: str = None):
         texts=chunks,
         embedding=embeddings,
         metadatas=metadatas,
-        persist_directory=vector_store_path
+        persist_directory=vector_store_path,
+        collection_name="products"
     )
     
     print(f"  ✓ Vector database created with {len(chunks)} documents")

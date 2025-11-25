@@ -269,7 +269,8 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
         vector_store = Chroma.from_documents(
             documents=split_docs,
             embedding=embeddings,
-            persist_directory=vector_store_path
+            persist_directory=vector_store_path,
+            collection_name="products"
         )
         
         # Persist locally
