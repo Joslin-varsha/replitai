@@ -134,6 +134,44 @@ async def root():
     }
 
 
+@app.get("/debug/gcs-status")
+async def gcs_status():
+    """Check GCS storage status - helpful for debugging Cloud Run persistence."""
+    result = {
+        "is_gcp": False,
+        "use_gcs": False,
+        "bucket_name": None,
+        "bucket_accessible": False,
+        "env_vars": {
+            "K_CONFIGURATION": os.getenv("K_CONFIGURATION"),
+            "GCS_BUCKET": os.getenv("GCS_BUCKET"),
+            "GAE_APPLICATION": os.getenv("GAE_APPLICATION"),
+            "CLOUD_RUN_JOB_NAME": os.getenv("CLOUD_RUN_JOB_NAME")
+        },
+        "errors": []
+    }
+    
+    try:
+        if gcs_storage:
+            result["is_gcp"] = gcs_storage.is_gcp
+            result["use_gcs"] = gcs_storage.use_gcs
+            result["bucket_name"] = gcs_storage.bucket_name
+            
+            if gcs_storage.use_gcs and gcs_storage.bucket:
+                try:
+                    blobs = list(gcs_storage.bucket.list_blobs(max_results=5))
+                    result["bucket_accessible"] = True
+                    result["sample_files"] = [b.name for b in blobs]
+                except Exception as e:
+                    result["errors"].append(f"Bucket access error: {str(e)}")
+        else:
+            result["errors"].append("gcs_storage module not loaded")
+    except Exception as e:
+        result["errors"].append(f"GCS status error: {str(e)}")
+    
+    return result
+
+
 @app.get("/debug/{client_id}")
 async def debug_client(client_id: str):
     """Debug endpoint to check training status for a client."""
@@ -216,44 +254,6 @@ async def debug_client(client_id: str):
     except Exception as e:
         result["errors"].append(f"Debug error: {str(e)}")
         return result
-
-
-@app.get("/debug/gcs-status")
-async def gcs_status():
-    """Check GCS storage status - helpful for debugging Cloud Run persistence."""
-    result = {
-        "is_gcp": False,
-        "use_gcs": False,
-        "bucket_name": None,
-        "bucket_accessible": False,
-        "env_vars": {
-            "K_CONFIGURATION": os.getenv("K_CONFIGURATION"),
-            "GCS_BUCKET": os.getenv("GCS_BUCKET"),
-            "GAE_APPLICATION": os.getenv("GAE_APPLICATION"),
-            "CLOUD_RUN_JOB_NAME": os.getenv("CLOUD_RUN_JOB_NAME")
-        },
-        "errors": []
-    }
-    
-    try:
-        if gcs_storage:
-            result["is_gcp"] = gcs_storage.is_gcp
-            result["use_gcs"] = gcs_storage.use_gcs
-            result["bucket_name"] = gcs_storage.bucket_name
-            
-            if gcs_storage.use_gcs and gcs_storage.bucket:
-                try:
-                    blobs = list(gcs_storage.bucket.list_blobs(max_results=5))
-                    result["bucket_accessible"] = True
-                    result["sample_files"] = [b.name for b in blobs]
-                except Exception as e:
-                    result["errors"].append(f"Bucket access error: {str(e)}")
-        else:
-            result["errors"].append("gcs_storage module not loaded")
-    except Exception as e:
-        result["errors"].append(f"GCS status error: {str(e)}")
-    
-    return result
 
 
 @app.post("/client/create", response_model=CreateClientResponse)
