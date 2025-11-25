@@ -87,6 +87,7 @@ class ChatController:
             
             # Use AI to detect user intent (BEFORE any search)
             intent = self._detect_intent_with_ai(message)
+            print(f"\n[CHAT_CONTROLLER] Detected intent: '{intent}' for message: '{message}'")
             
             # Handle greeting intent
             if intent == 'greeting':
@@ -146,6 +147,7 @@ class ChatController:
                 )
             else:
                 # Use simple RAG agent - pass intent for proper collection selection
+                print(f"[CHAT_CONTROLLER] Passing intent '{intent}' to _process_with_rag")
                 response = self._process_with_rag(client_id, message, intent=intent)
             
             # Save assistant response
@@ -251,6 +253,19 @@ Reply with ONLY the intent name (greeting, order_tracking, product_search, or ge
         order_keywords = ['track', 'status', 'order', 'delivery', 'shipping', 'where is my']
         if any(kw in message_lower for kw in order_keywords):
             return 'order_tracking'
+        
+        # General question patterns (policies, company info, FAQs)
+        general_keywords = [
+            'policy', 'policies', 'return', 'refund', 'exchange',
+            'shipping', 'delivery time', 'how long', 'contact', 'phone',
+            'email', 'address', 'location', 'hours', 'open', 'close',
+            'warranty', 'guarantee', 'payment', 'methods', 'accept',
+            'about', 'company', 'who are you', 'what do you do',
+            'faq', 'help', 'support', 'customer service',
+            'terms', 'conditions', 'privacy'
+        ]
+        if any(kw in message_lower for kw in general_keywords):
+            return 'general_question'
         
         return 'product_search'
     
