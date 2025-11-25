@@ -39,18 +39,16 @@ class OpenAIAgent:
                     # ChromaDB with GCS - will use gcsfs automatically
                     self.vector_store = Chroma(
                         persist_directory=persist_directory,
-                        embedding_function=self._get_embeddings(),
-                        collection_name="products"
+                        embedding_function=self._get_embeddings()
                     )
-                    print(f"[OPENAI] Loaded GCS vector store from {persist_directory} (collection: products)")
+                    print(f"[OPENAI] Loaded GCS vector store from {persist_directory}")
                 elif os.path.exists(persist_directory):
-                    # Local filesystem
+                    # Local filesystem - use default collection (langchain)
                     self.vector_store = Chroma(
                         persist_directory=persist_directory,
-                        embedding_function=self._get_embeddings(),
-                        collection_name="products"
+                        embedding_function=self._get_embeddings()
                     )
-                    print(f"[OPENAI] Loaded local vector store from {persist_directory} (collection: products)")
+                    print(f"[OPENAI] Loaded local vector store from {persist_directory}")
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     
@@ -282,10 +280,9 @@ class GeminiAgent:
                     embedding_function=GoogleGenerativeAIEmbeddings(
                         model="models/embedding-001",
                         google_api_key=self.api_key
-                    ),
-                    collection_name="products"
+                    )
                 )
-                print(f"[GEMINI] Loaded vector store from {persist_directory} (collection: products)")
+                print(f"[GEMINI] Loaded vector store from {persist_directory}")
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     

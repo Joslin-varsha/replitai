@@ -1,0 +1,52 @@
+
+D:\replitprojects\mutichatgit>gcloud run services logs read salegrowy-ai-chatbot --limit 50 --region us-central1
+2025-11-25 08:38:21 ======================================================================
+2025-11-25 08:38:21 [1/5] Verifying client exists...
+2025-11-25 08:38:21   ? Client 'shopify_store_1' verified
+2025-11-25 08:38:21 [2/5] Fetching Shopify products...
+2025-11-25 08:38:21   ? Connecting to Shopify store: ujz3xw-fj
+2025-11-25 08:38:21 [OPENAI] Loaded local vector store from data/clients/shopify_store_1/chroma_db (collection: products)
+2025-11-25 08:38:21 [RAG DEBUG] ? OpenAIAgent loaded. Vector store status: True
+2025-11-25 08:38:21 [OPENAI_RAG] Starting answer_question: 'Need Aesthetic T-Shirt'
+2025-11-25 08:38:21 [OPENAI_RAG] Vector store exists: True
+2025-11-25 08:38:21 [OPENAI_RAG] Attempting MMR search...
+2025-11-25 08:38:21   ? Fetched batch 1: 146 products (total: 146)
+2025-11-25 08:38:21 [OPENAI_RAG] ? MMR search returned 0 documents
+2025-11-25 08:38:21 [OPENAI_RAG] Search question: 'Need Aesthetic T-Shirt'
+2025-11-25 08:38:21 [OPENAI_RAG] Search keywords: ['aesthetic', 't-shirt']
+2025-11-25 08:38:21 [OPENAI_RAG] Exact match indices: []
+2025-11-25 08:38:21 [OPENAI_RAG] No exact matches found, attempting fuzzy matching...
+2025-11-25 08:38:21 [OPENAI_RAG] No fuzzy matches - returning all 0 related products
+2025-11-25 08:38:21 [OPENAI_RAG] Using top 0 documents for LLM context, 0 for sources
+2025-11-25 08:38:21   ? Fetched batch 2: 63 products (total: 209)
+2025-11-25 08:38:21   ? Fetched 209 total products from Shopify
+2025-11-25 08:38:21   ? Found 209 products
+2025-11-25 08:38:21 [3/5] Converting products to documents...
+2025-11-25 08:38:21   ? Created 209 documents with metadata
+2025-11-25 08:38:21 [4/5] Splitting into chunks...
+2025-11-25 08:38:21   ? Created 328 chunks
+2025-11-25 08:38:21 [5/5] Creating embeddings and training vector store...
+2025-11-25 08:38:21 [OPENAI_RAG] Extracting sources from top 0 documents...
+2025-11-25 08:38:21 [OPENAI_RAG] ? Final sources extracted: 0
+2025-11-25 08:38:21 INFO:     169.254.169.126:3272 - "POST /chat HTTP/1.1" 200 OK
+2025-11-25 08:39:26 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 08:39:27 /app/training/train_from_shopify.py:304: LangChainDeprecationWarning: Since Chroma 0.4.x the manual persistence method is no longer supported as docs are automatically persisted.
+2025-11-25 08:39:27   vector_store.persist()
+2025-11-25 08:39:28   ? Training complete!
+2025-11-25 08:39:28   ? Vector store saved to: data/clients/shopify_store_1/chroma_db
+2025-11-25 08:39:28 [6/6] Syncing to Google Cloud Storage...
+2025-11-25 08:39:28 [OPENAI_RAG] Starting answer_question: 'Need Aesthetic T-Shirt'
+2025-11-25 08:39:28 [OPENAI_RAG] Vector store exists: True
+2025-11-25 08:39:28 [OPENAI_RAG] Attempting MMR search...
+2025-11-25 08:39:28 [OPENAI_RAG] ? MMR search returned 0 documents
+2025-11-25 08:39:28 [OPENAI_RAG] Search question: 'Need Aesthetic T-Shirt'
+2025-11-25 08:39:28 [OPENAI_RAG] Search keywords: ['aesthetic', 't-shirt']
+2025-11-25 08:39:28 [OPENAI_RAG] Exact match indices: []
+2025-11-25 08:39:28 [OPENAI_RAG] No exact matches found, attempting fuzzy matching...
+2025-11-25 08:39:28 [OPENAI_RAG] No fuzzy matches - returning all 0 related products
+2025-11-25 08:39:28 [OPENAI_RAG] Using top 0 documents for LLM context, 0 for sources
+2025-11-25 08:39:28 ? [GCS] Synced 5 files to gs://salegrowy-ai-chatbot-data/data/clients/shopify_store_1/chroma_db
+2025-11-25 08:39:28   ? Synced to GCS for persistence!
+2025-11-25 08:39:28 [OPENAI_RAG] Extracting sources from top 0 documents...
+2025-11-25 08:39:28 [OPENAI_RAG] ? Final sources extracted: 0
+2025-11-25 08:39:28 INFO:     169.254.169.126:30444 - "POST /chat HTTP/1.1" 200 OK
