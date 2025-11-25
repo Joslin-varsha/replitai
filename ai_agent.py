@@ -10,6 +10,12 @@ from difflib import SequenceMatcher
 
 load_dotenv()
 
+# Import GCS storage for production deployments
+try:
+    from gcs_storage import gcs_storage
+except:
+    gcs_storage = None
+
 
 class OpenAIAgent:
     """OpenAI agent wrapper with RAG support."""
@@ -22,15 +28,29 @@ class OpenAIAgent:
         self.vector_store = None
         
         # Load vector store if path provided
-        if persist_directory and os.path.exists(persist_directory):
+        if persist_directory:
+            # Handle both local and GCS paths
             try:
                 from langchain_community.vectorstores import Chroma
-                self.vector_store = Chroma(
-                    persist_directory=persist_directory,
-                    embedding_function=self._get_embeddings(),
-                    collection_name="products"
-                )
-                print(f"[OPENAI] Loaded vector store from {persist_directory} (collection: products)")
+                
+                # For GCS paths, try to load with gcsfs
+                if persist_directory.startswith("gs://") and gcs_storage:
+                    print(f"[OPENAI] Loading from GCS: {persist_directory}")
+                    # ChromaDB with GCS - will use gcsfs automatically
+                    self.vector_store = Chroma(
+                        persist_directory=persist_directory,
+                        embedding_function=self._get_embeddings(),
+                        collection_name="products"
+                    )
+                    print(f"[OPENAI] Loaded GCS vector store from {persist_directory} (collection: products)")
+                elif os.path.exists(persist_directory):
+                    # Local filesystem
+                    self.vector_store = Chroma(
+                        persist_directory=persist_directory,
+                        embedding_function=self._get_embeddings(),
+                        collection_name="products"
+                    )
+                    print(f"[OPENAI] Loaded local vector store from {persist_directory} (collection: products)")
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     

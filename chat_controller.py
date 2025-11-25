@@ -12,6 +12,7 @@ from conversation_memory import ConversationMemory
 from client_config import ClientConfig
 from ecommerce_tools import EcommerceTools
 from ai_agent import OpenAIAgent, GeminiAgent
+from gcs_storage import gcs_storage
 
 load_dotenv()
 
@@ -687,13 +688,19 @@ Always be helpful, professional, patient, and conversational."""
         
         ai_model = client_info.get("ai_model", "openai")
         
-        # Auto-detect vector store path
+        # Auto-detect vector store path - use GCS in production
         vector_store_path = client_info.get("vector_store_path")
         if not vector_store_path:
-            vector_store_path = f"data/clients/{client_id}/chroma_db"
+            if gcs_storage and gcs_storage.use_gcs:
+                # Production: Use GCS
+                vector_store_path = gcs_storage.get_chroma_path(client_id)
+                print(f"[RAG DEBUG] Using GCS path in production")
+            else:
+                # Local: Use local filesystem
+                vector_store_path = f"data/clients/{client_id}/chroma_db"
         
         # Check if vector store exists
-        exists = os.path.exists(vector_store_path)
+        exists = os.path.exists(vector_store_path) if not vector_store_path.startswith("gs://") else True
         print(f"[RAG DEBUG] Client: {client_id}")
         print(f"[RAG DEBUG] Vector store path: {vector_store_path}")
         print(f"[RAG DEBUG] Path exists: {exists}")
