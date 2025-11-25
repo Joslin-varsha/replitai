@@ -922,7 +922,8 @@ def _train_company_info_background(client_id: str, company_info: str):
             texts=chunks,
             embedding=embeddings,
             metadatas=metadatas,
-            persist_directory=chroma_path
+            persist_directory=chroma_path,
+            collection_name="company_info"
         )
         
         print(f"  ✓ Vectors stored in: {chroma_path}")
@@ -1065,7 +1066,8 @@ def _train_from_portal_products(client_id: str, products: list):
         vectorstore = Chroma.from_documents(
             documents=chunks,
             embedding=embeddings,
-            persist_directory=db_path
+            persist_directory=db_path,
+            collection_name="products"
         )
         
         log_msg(f"  ✓ Vectors stored in: {db_path}")

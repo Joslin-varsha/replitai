@@ -26,6 +26,7 @@ class OpenAIAgent:
         self.model = "gpt-3.5-turbo"
         self.persist_directory = persist_directory
         self.vector_store = None
+        self.company_store = None
         
         # Load vector store if path provided
         if persist_directory:
@@ -43,12 +44,24 @@ class OpenAIAgent:
                     )
                     print(f"[OPENAI] Loaded GCS vector store from {persist_directory}")
                 elif os.path.exists(persist_directory):
-                    # Local filesystem - use default collection (langchain)
+                    # Local filesystem - load products collection
                     self.vector_store = Chroma(
                         persist_directory=persist_directory,
-                        embedding_function=self._get_embeddings()
+                        embedding_function=self._get_embeddings(),
+                        collection_name="products"
                     )
-                    print(f"[OPENAI] Loaded local vector store from {persist_directory}")
+                    print(f"[OPENAI] Loaded 'products' collection from {persist_directory}")
+                    
+                    # Also try to load company_info collection for comprehensive search
+                    try:
+                        self.company_store = Chroma(
+                            persist_directory=persist_directory,
+                            embedding_function=self._get_embeddings(),
+                            collection_name="company_info"
+                        )
+                        print(f"[OPENAI] Also loaded 'company_info' collection")
+                    except:
+                        self.company_store = None
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     
@@ -281,20 +294,37 @@ class GeminiAgent:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         self.persist_directory = persist_directory
         self.vector_store = None
+        self.company_store = None
         
         # Load vector store if path provided
         if persist_directory and os.path.exists(persist_directory):
             try:
                 from langchain_community.vectorstores import Chroma
                 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+                
+                embeddings = GoogleGenerativeAIEmbeddings(
+                    model="models/embedding-001",
+                    google_api_key=self.api_key
+                )
+                
+                # Load products collection
                 self.vector_store = Chroma(
                     persist_directory=persist_directory,
-                    embedding_function=GoogleGenerativeAIEmbeddings(
-                        model="models/embedding-001",
-                        google_api_key=self.api_key
-                    )
+                    embedding_function=embeddings,
+                    collection_name="products"
                 )
-                print(f"[GEMINI] Loaded vector store from {persist_directory}")
+                print(f"[GEMINI] Loaded 'products' collection from {persist_directory}")
+                
+                # Also try to load company_info collection
+                try:
+                    self.company_store = Chroma(
+                        persist_directory=persist_directory,
+                        embedding_function=embeddings,
+                        collection_name="company_info"
+                    )
+                    print(f"[GEMINI] Also loaded 'company_info' collection")
+                except:
+                    self.company_store = None
             except Exception as e:
                 print(f"Warning: Could not load vector store: {e}")
     
