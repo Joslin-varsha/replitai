@@ -1018,7 +1018,7 @@ def _train_company_info_background(client_id: str, company_info: str):
         if is_gcp:
             print(f"[4/4] Syncing to Google Cloud Storage...")
             try:
-                gcs_storage.sync_chroma_to_gcs(client_id, chroma_path)
+                gcs_storage.sync_to_gcs(client_id)
                 print(f"  ✓ Synced to GCS for persistence!")
             except Exception as e:
                 print(f"  ⚠️ GCS sync warning: {e}")
