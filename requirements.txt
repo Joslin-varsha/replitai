@@ -147,3 +147,4 @@ openpyxl
 pandas
 gcsfs==2025.10.0
 google-cloud-storage==2.18.0
+python-multipart

@@ -4,7 +4,7 @@ Multi-tenant system with complete data isolation
 Just send: client_id, user_id, message → Get response
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
@@ -125,7 +125,8 @@ async def root():
             "GET /clients": "List all registered clients",
             "POST /train/{client_id}": "Train products (auto-detects platform)",
             "POST /api/sync": "Sync products from portal API",
-            "POST /api/upload-company-info": "Upload company info for training",
+            "POST /api/upload-company-info": "Upload company info (JSON text)",
+            "POST /api/upload-company-file": "Upload company info file (.txt)",
             "POST /chat": "Send chat message"
         },
         "data_isolation": "multi-tenant with complete client/user isolation"
@@ -767,6 +768,114 @@ async def upload_company_info(request: CompanyInfoRequest, background_tasks: Bac
         return CompanyInfoResponse(
             success=False,
             client_id=request.client_id,
+            error=f"Error: {str(e)}"
+        )
+
+
+@app.post("/api/upload-company-file", response_model=CompanyInfoResponse)
+async def upload_company_file(
+    client_id: str = Form(..., description="Client identifier"),
+    file: UploadFile = File(..., description="Company info text file (.txt)"),
+    background_tasks: BackgroundTasks = None
+):
+    """
+    Upload company information file for training.
+    
+    This endpoint allows you to upload a .txt file containing company details, FAQs, policies, etc.
+    The information will be trained into the AI so it can answer customer questions.
+    
+    Parameters:
+    - client_id: Your client identifier (form field)
+    - file: Text file (.txt) with company information
+    
+    Example using curl:
+    ```
+    curl -X POST "https://your-url/api/upload-company-file" \
+      -F "client_id=meta_store_1" \
+      -F "file=@company_info.txt"
+    ```
+    
+    Example using Postman:
+    - Method: POST
+    - URL: /api/upload-company-file
+    - Body: form-data
+      - client_id: meta_store_1
+      - file: [select your .txt file]
+    
+    Returns:
+    - success: True/False
+    - message: Status message
+    """
+    try:
+        # Validate file type
+        if not file.filename.endswith('.txt'):
+            return CompanyInfoResponse(
+                success=False,
+                client_id=client_id,
+                error="Only .txt files are supported. Please upload a text file."
+            )
+        
+        # Check if client exists
+        client = client_manager.get_client(client_id)
+        if not client:
+            return CompanyInfoResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' not found. Create client first."
+            )
+        
+        # Read file content
+        content = await file.read()
+        
+        # Try to decode with different encodings
+        try:
+            company_info = content.decode('utf-8')
+        except UnicodeDecodeError:
+            try:
+                company_info = content.decode('latin-1')
+            except:
+                return CompanyInfoResponse(
+                    success=False,
+                    client_id=client_id,
+                    error="Could not read file. Please ensure it's a valid text file."
+                )
+        
+        if not company_info.strip():
+            return CompanyInfoResponse(
+                success=False,
+                client_id=client_id,
+                error="File is empty. Please upload a file with content."
+            )
+        
+        # Save company info to file
+        client_dir = f"data/clients/{client_id}"
+        os.makedirs(client_dir, exist_ok=True)
+        
+        company_file = f"{client_dir}/company_info.txt"
+        with open(company_file, 'w', encoding='utf-8') as f:
+            f.write(company_info)
+        
+        print(f"[COMPANY FILE] Uploaded file '{file.filename}' for {client_id}: {len(company_info)} chars")
+        
+        # Start background training
+        background_tasks.add_task(
+            _train_company_info_background,
+            client_id,
+            company_info
+        )
+        
+        return CompanyInfoResponse(
+            success=True,
+            client_id=client_id,
+            message=f"File '{file.filename}' uploaded ({len(company_info)} chars). Training started in background."
+        )
+    
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return CompanyInfoResponse(
+            success=False,
+            client_id=client_id,
             error=f"Error: {str(e)}"
         )
 
