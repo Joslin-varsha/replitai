@@ -85,8 +85,11 @@ class ChatController:
                             "conversation_id": conversation_id
                         }
             
-            # Check if message is a simple greeting (BEFORE any search)
-            if self._is_greeting(message):
+            # Use AI to detect user intent (BEFORE any search)
+            intent = self._detect_intent_with_ai(message)
+            
+            # Handle greeting intent
+            if intent == 'greeting':
                 greeting_response = self._get_greeting_response(message)
                 self.memory.add_message(conversation_id, "assistant", greeting_response, client_id=client_id)
                 return {
@@ -97,8 +100,8 @@ class ChatController:
                     "conversation_id": conversation_id
                 }
             
-            # Check if user is asking to track an order (BEFORE RAG search)
-            if self._is_order_tracking_request(message):
+            # Handle order tracking intent
+            if intent == 'order_tracking' or self._is_order_tracking_request(message):
                 order_id = self._extract_order_id(message)
                 if order_id:
                     order_response = self._handle_order_tracking(client_id, order_id)
@@ -175,10 +178,55 @@ class ChatController:
                 "error": str(e)
             }
     
-    def _is_greeting(self, message: str) -> bool:
-        """Detect if message is a simple greeting (no product intent)."""
+    def _detect_intent_with_ai(self, message: str) -> str:
+        """Use AI to detect user intent.
+        
+        Returns one of:
+        - 'greeting': Simple hello/hi messages
+        - 'order_tracking': User wants to track an order
+        - 'product_search': User is looking for products
+        - 'general_question': General questions about company/policies
+        """
+        try:
+            from openai import OpenAI
+            
+            client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+            
+            prompt = f"""Classify the user message into ONE of these intents:
+- greeting: Simple greetings like hi, hello, hey, good morning, etc.
+- order_tracking: User wants to check order status, track delivery, where is my order
+- product_search: User is looking for products, asking about items, prices, availability
+- general_question: Questions about company, policies, shipping, returns, contact info
+
+User message: "{message}"
+
+Reply with ONLY the intent name (greeting, order_tracking, product_search, or general_question), nothing else."""
+
+            response = client.chat.completions.create(
+                model="gpt-3.5-turbo",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=20,
+                temperature=0
+            )
+            
+            intent = response.choices[0].message.content.strip().lower()
+            print(f"[INTENT AI] Message: '{message}' -> Intent: '{intent}'")
+            
+            # Validate intent
+            valid_intents = ['greeting', 'order_tracking', 'product_search', 'general_question']
+            if intent in valid_intents:
+                return intent
+            return 'product_search'  # Default fallback
+            
+        except Exception as e:
+            print(f"[INTENT AI] Error: {e}, falling back to pattern matching")
+            return self._detect_intent_pattern(message)
+    
+    def _detect_intent_pattern(self, message: str) -> str:
+        """Fallback pattern-based intent detection."""
         message_lower = message.lower().strip()
         
+        # Greeting patterns
         greetings = [
             'hi', 'hello', 'hey', 'hii', 'hiii', 'hiiii',
             'helo', 'hellow', 'hlo', 'hlw',
@@ -192,14 +240,19 @@ class ChatController:
         ]
         
         if message_lower in greetings:
-            return True
+            return 'greeting'
         
         for greeting in greetings:
-            if message_lower == greeting or message_lower.startswith(greeting + ' ') or message_lower.startswith(greeting + '!'):
+            if message_lower.startswith(greeting + ' ') or message_lower.startswith(greeting + '!'):
                 if len(message_lower.split()) <= 3:
-                    return True
+                    return 'greeting'
         
-        return False
+        # Order tracking patterns
+        order_keywords = ['track', 'status', 'order', 'delivery', 'shipping', 'where is my']
+        if any(kw in message_lower for kw in order_keywords):
+            return 'order_tracking'
+        
+        return 'product_search'
     
     def _get_greeting_response(self, message: str) -> str:
         """Generate a friendly greeting response."""
