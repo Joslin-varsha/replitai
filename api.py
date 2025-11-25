@@ -93,6 +93,26 @@ class TrainResponse(BaseModel):
     error: Optional[str] = None
 
 
+class CompanyInfoRequest(BaseModel):
+    """Request to upload company info for training."""
+    client_id: str = Field(..., description="Client identifier", min_length=1)
+    company_info: str = Field(..., description="Company information text", min_length=10)
+    
+    @validator('client_id', 'company_info')
+    def no_empty_strings(cls, v):
+        if not v or not v.strip():
+            raise ValueError('Cannot be empty')
+        return v.strip()
+
+
+class CompanyInfoResponse(BaseModel):
+    """Response for company info upload."""
+    success: bool
+    client_id: str = ""
+    message: str = ""
+    error: Optional[str] = None
+
+
 @app.get("/")
 async def root():
     """API status - SaaS Ready."""
@@ -104,6 +124,8 @@ async def root():
             "POST /client/create": "Create new client with platform & credentials",
             "GET /clients": "List all registered clients",
             "POST /train/{client_id}": "Train products (auto-detects platform)",
+            "POST /api/sync": "Sync products from portal API",
+            "POST /api/upload-company-info": "Upload company info for training",
             "POST /chat": "Send chat message"
         },
         "data_isolation": "multi-tenant with complete client/user isolation"
@@ -679,6 +701,142 @@ async def sync_products(client_id: str, background_tasks: BackgroundTasks):
             client_id=client_id,
             error=f"Sync error: {str(e)}"
         )
+
+
+@app.post("/api/upload-company-info", response_model=CompanyInfoResponse)
+async def upload_company_info(request: CompanyInfoRequest, background_tasks: BackgroundTasks):
+    """
+    Upload company information for training.
+    
+    This endpoint allows you to upload company details, FAQs, policies, etc.
+    The information will be trained into the AI so it can answer customer questions.
+    
+    Parameters:
+    - client_id: Your client identifier
+    - company_info: Text containing company information
+    
+    Example request:
+    {
+        "client_id": "meta_store_1",
+        "company_info": "Company Name: Mayilo Fashion\\n\\nAbout Us:\\nWe are a trendy clothing brand...\\n\\nReturn Policy:\\n7-day returns accepted...\\n\\nShipping:\\nFree shipping above Rs. 499...\\n\\nContact:\\nsupport@mayilo.in\\n+91-XXXXXXXXXX\\n\\nStore Hours:\\n9 AM - 9 PM"
+    }
+    
+    Returns:
+    - success: True/False
+    - message: Status message
+    """
+    try:
+        client_id = request.client_id
+        company_info = request.company_info
+        
+        # Check if client exists
+        client = client_manager.get_client(client_id)
+        if not client:
+            return CompanyInfoResponse(
+                success=False,
+                client_id=client_id,
+                error=f"Client '{client_id}' not found. Create client first."
+            )
+        
+        # Save company info to file
+        client_dir = f"data/clients/{client_id}"
+        os.makedirs(client_dir, exist_ok=True)
+        
+        company_file = f"{client_dir}/company_info.txt"
+        with open(company_file, 'w', encoding='utf-8') as f:
+            f.write(company_info)
+        
+        print(f"[COMPANY INFO] Saved company info for {client_id}: {len(company_info)} chars")
+        
+        # Start background training
+        background_tasks.add_task(
+            _train_company_info_background,
+            client_id,
+            company_info
+        )
+        
+        return CompanyInfoResponse(
+            success=True,
+            client_id=client_id,
+            message=f"Company info saved ({len(company_info)} chars). Training started in background."
+        )
+    
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return CompanyInfoResponse(
+            success=False,
+            client_id=request.client_id,
+            error=f"Error: {str(e)}"
+        )
+
+
+def _train_company_info_background(client_id: str, company_info: str):
+    """Train company info in background."""
+    try:
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+        from langchain_openai import OpenAIEmbeddings
+        from langchain_community.vectorstores import Chroma
+        from client_config import ClientConfig
+        
+        print(f"\n{'='*60}")
+        print(f"Training Company Info for {client_id}")
+        print(f"{'='*60}\n")
+        
+        # Step 1: Split into chunks
+        print(f"[1/3] Splitting company info into chunks...")
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=500,
+            chunk_overlap=100,
+            length_function=len
+        )
+        
+        chunks = text_splitter.split_text(company_info)
+        print(f"  ✓ Created {len(chunks)} chunks")
+        
+        # Step 2: Create embeddings
+        print(f"[2/3] Creating embeddings...")
+        
+        # Get API key
+        api_key = os.getenv("OPENAI_API_KEY")
+        embeddings = OpenAIEmbeddings(api_key=api_key)
+        
+        # Step 3: Store in ChromaDB
+        print(f"[3/3] Storing in vector database...")
+        chroma_path = f"data/clients/{client_id}/chroma_db"
+        os.makedirs(chroma_path, exist_ok=True)
+        
+        # Add metadata to identify company info
+        metadatas = [{"type": "company_info", "source": "api_upload"} for _ in chunks]
+        
+        vector_store = Chroma.from_texts(
+            texts=chunks,
+            embedding=embeddings,
+            metadatas=metadatas,
+            persist_directory=chroma_path
+        )
+        
+        print(f"  ✓ Vectors stored in: {chroma_path}")
+        
+        # Step 4: Sync to GCS (if in GCP)
+        is_gcp = os.getenv("K_CONFIGURATION") is not None
+        if is_gcp:
+            print(f"[4/4] Syncing to Google Cloud Storage...")
+            try:
+                gcs_storage.sync_chroma_to_gcs(client_id, chroma_path)
+                print(f"  ✓ Synced to GCS for persistence!")
+            except Exception as e:
+                print(f"  ⚠️ GCS sync warning: {e}")
+        else:
+            print(f"[4/4] Local environment - skipping GCS sync")
+        
+        print(f"\n✅ Company Info Training Complete for {client_id}!")
+        print(f"{'='*60}\n")
+        
+    except Exception as e:
+        print(f"❌ Error training company info: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 def _train_from_portal_products(client_id: str, products: list):
