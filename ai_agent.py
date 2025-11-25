@@ -111,8 +111,8 @@ class OpenAIAgent:
                             context = "\n\n".join([doc.page_content for doc in company_docs])
                             
                             response = self.chat([
-                                {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
-                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
+                                {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Only include the most important information. No long paragraphs."},
+                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}\n\nAnswer in 2-3 sentences with only key facts:"}
                             ])
                             
                             return {
@@ -125,8 +125,8 @@ class OpenAIAgent:
                 # No company info found - use direct chat WITHOUT product sources
                 print(f"[OPENAI_RAG] No company info available - using direct chat (no products)")
                 response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant. Answer general questions politely. If you don't have specific information, provide a general helpful response."},
-                    {"role": "user", "content": question}
+                    {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Be helpful but brief."},
+                    {"role": "user", "content": f"{question}\n\nAnswer briefly in 2-3 sentences:"}
                 ])
                 return {
                     "answer": response,
@@ -410,8 +410,8 @@ class GeminiAgent:
                             context = "\n\n".join([doc.page_content for doc in company_docs])
                             
                             response = self.chat([
-                                {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
-                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
+                                {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Only include the most important information. No long paragraphs."},
+                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}\n\nAnswer in 2-3 sentences with only key facts:"}
                             ])
                             
                             return {
@@ -424,8 +424,8 @@ class GeminiAgent:
                 # No company info found - use direct chat WITHOUT product sources
                 print(f"[GEMINI_RAG] No company info available - using direct chat (no products)")
                 response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant. Answer general questions politely."},
-                    {"role": "user", "content": question}
+                    {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Be helpful but brief."},
+                    {"role": "user", "content": f"{question}\n\nAnswer briefly in 2-3 sentences:"}
                 ])
                 return {
                     "answer": response,
