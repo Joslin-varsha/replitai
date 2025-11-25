@@ -243,11 +243,23 @@ def train_from_meta(client_id: str, api_url: str):
             persist_directory=vector_store_path
         )
         
-        # Persist
+        # Persist locally
         vector_store.persist()
         
         print(f"  ✓ Training complete!")
         print(f"  ✓ Vector store saved to: {vector_store_path}")
+        
+        # Sync to GCS if running in production (GCP)
+        try:
+            from gcs_storage import gcs_storage
+            if gcs_storage.use_gcs:
+                print(f"\n[6/6] Syncing to Google Cloud Storage...")
+                if gcs_storage.sync_to_gcs(client_id):
+                    print(f"  ✓ Synced to GCS for persistence!")
+                else:
+                    print(f"  ⚠️ GCS sync failed, data may not persist after restart")
+        except Exception as e:
+            print(f"  ⚠️ GCS sync skipped: {e}")
         
         return True
         
