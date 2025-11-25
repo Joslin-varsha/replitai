@@ -36,8 +36,8 @@ localPort = 5000
 externalPort = 80
 
 [deployment]
-deploymentTarget = "autoscale"
-run = ["python", "api.py"]
+deploymentTarget = "gce"
+run = ["sh", "-c", "python src/main.py"]
 
 [userenv]
 
