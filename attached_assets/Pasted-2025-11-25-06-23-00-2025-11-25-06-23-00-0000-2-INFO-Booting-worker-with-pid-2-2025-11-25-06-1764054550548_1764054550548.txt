@@ -1,0 +1,52 @@
+2025-11-25 06:23:00 [2025-11-25 06:23:00 +0000] [2] [INFO] Booting worker with pid: 2
+2025-11-25 06:23:24 POST 500 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:23:26 [2025-11-25 06:23:26 +0000] [2] [ERROR] Error handling request /chat
+2025-11-25 06:23:26 Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 135, in handle
+    self.handle_request(listener, req, client, addr)
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 178, in handle_request
+    respiter = self.wsgi(environ, resp.start_response)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FastAPI.__call__() missing 1 required positional argument: 'send'
+2025-11-25 06:23:26 169.254.169.126 - - [25/Nov/2025:06:23:26 +0000] "POST /chat HTTP/1.1" 500 0 "-" "-"
+2025-11-25 06:23:29 POST 500 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:23:29 [2025-11-25 06:23:29 +0000] [2] [ERROR] Error handling request /chat
+2025-11-25 06:23:29 Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 135, in handle
+    self.handle_request(listener, req, client, addr)
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 178, in handle_request
+    respiter = self.wsgi(environ, resp.start_response)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FastAPI.__call__() missing 1 required positional argument: 'send'
+2025-11-25 06:23:29 169.254.169.126 - - [25/Nov/2025:06:23:29 +0000] "POST /chat HTTP/1.1" 500 0 "-" "-"
+2025-11-25 06:32:34 INFO:     Started server process [1]
+2025-11-25 06:32:34 INFO:     Waiting for application startup.
+2025-11-25 06:32:34 INFO:     Application startup complete.
+2025-11-25 06:32:34 INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+2025-11-25 06:33:43 [2025-11-25 06:33:43 +0000] [1] [INFO] Handling signal: term
+2025-11-25 06:33:43 [2025-11-25 06:33:43 +0000] [2] [INFO] Worker exiting (pid: 2)
+2025-11-25 06:33:43 [2025-11-25 06:33:43 +0000] [1] [INFO] Shutting down: Master
+2025-11-25 06:35:06 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:35:10 [RAG DEBUG] Client: meta_store_1
+2025-11-25 06:35:10 [RAG DEBUG] Vector store path: data/clients/meta_store_1/chroma_db
+2025-11-25 06:35:10 [RAG DEBUG] Path exists: False
+2025-11-25 06:35:10 [RAG DEBUG] ?? Vector store NOT found - falling back to direct chat
+2025-11-25 06:35:10 INFO:     169.254.169.126:22464 - "POST /chat HTTP/1.1" 200 OK
+2025-11-25 06:50:13 INFO:     Shutting down
+2025-11-25 06:50:13 INFO:     Waiting for application shutdown.
+2025-11-25 06:50:13 INFO:     Application shutdown complete.
+2025-11-25 06:50:13 INFO:     Finished server process [1]
+2025-11-25 07:03:30 POST 405 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/clients
+2025-11-25 07:03:33 INFO:     Started server process [1]
+2025-11-25 07:03:33 INFO:     Waiting for application startup.
+2025-11-25 07:03:33 INFO:     Application startup complete.
+2025-11-25 07:03:33 INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+2025-11-25 07:03:33 INFO:     169.254.169.126:37826 - "POST /clients HTTP/1.1" 405 Method Not Allowed
+2025-11-25 07:04:12 GET 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/clients
+2025-11-25 07:04:12 INFO:     169.254.169.126:7644 - "GET /clients HTTP/1.1" 200 OK
+2025-11-25 07:05:14 GET 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/clients
+2025-11-25 07:05:14 INFO:     169.254.169.126:7176 - "GET /clients HTTP/1.1" 200 OK
+2025-11-25 07:05:32 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/train/shopify_store_1
+2025-11-25 07:05:32 INFO:     169.254.169.126:34114 - "POST /train/shopify_store_1 HTTP/1.1" 200 OK
+2025-11-25 07:06:45 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/train/shopify_store_1
+2025-11-25 07:06:45 INFO:     169.254.169.126:33644 - "POST /train/shopify_store_1 HTTP/1.1" 200 OK
