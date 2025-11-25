@@ -4,6 +4,8 @@
 
 This project is an **enterprise-ready SaaS chatbot** designed for over 250 customers, ensuring complete data isolation. Each client receives a dedicated database for conversation history (SQLite), product vectors (ChromaDB), and user data, preventing cross-contamination. The system provides AI-powered conversational capabilities, including product search, order tracking, and company information retrieval, all while maintaining strict multi-tenancy and data security.
 
+**Current Status**: Production-ready with dual-strategy product search (exact + fuzzy matching), deployed on **GCP Cloud Run** with $300 free credits.
+
 ## User Preferences
 
 - **Communication style**: Simple, everyday language
@@ -29,7 +31,37 @@ The system includes a **portal sync endpoint** (`/api/sync`) that integrates wit
 
 The system is designed for scalability to 250+ customers, with easy backup, restore, and GDPR-compliant data deletion at the client level.
 
-## Recent Changes (Nov 24, 2025)
+## Recent Changes (Nov 25, 2025)
+
+### ✅ Dual-Strategy Product Matching - COMPLETED
+
+**Features Implemented:**
+- **3-tier matching system**: Exact → Fuzzy → All Related
+- **Exact match** (strict): ALL keywords must be present in product name
+- **Fuzzy match** (typo-tolerant): Individual keyword similarity > 75%
+- **Fallback**: Returns all related products if no matches
+- **Consistency**: Applied to ALL platforms (Shopify, WooCommerce, Meta)
+
+**Key Logic:**
+```
+Search: "Gaame T-Shirt" (typo for "Game")
+Keywords: ['gaame', 't-shirt']
+
+1. Exact match: Check if product has BOTH keywords
+   - "Life is a Game T-Shirt" → has 't-shirt' but NOT 'gaame' → ❌
+
+2. Fuzzy match: Check if each keyword fuzzy-matches (>75% similarity)
+   - "gaame" vs "game" → 85% similarity ✓
+   - "t-shirt" vs "t-shirt" → 100% exact ✓
+   → ALL keywords match fuzzy → ✅ RETURN
+
+3. Fallback: If no fuzzy match, return all products
+```
+
+**Files Modified:**
+- `ai_agent.py`: Both OpenAIAgent and GeminiAgent updated with fuzzy logic
+
+### Previous: Meta Commerce Platform Integration - COMPLETED (Nov 24, 2025)
 
 ### ✅ Meta Commerce Platform Integration - COMPLETED
 
@@ -60,9 +92,28 @@ The system is designed for scalability to 250+ customers, with easy backup, rest
 - Product search returns accurate sources matching Shopify behavior
 - Retrieval works with both OpenAI and Gemini models
 
+## Deployment & Infrastructure
+
+### Production Deployment
+- **Platform**: Google Cloud Platform (GCP)
+- **Service**: Cloud Run (serverless, auto-scaling)
+- **Free Tier**: $300 credits (90 days) + Always-Free tier (e2-micro VM)
+- **Live URL**: `https://whatsapp-chatbot-xxxxx.run.app`
+- **Deployment Files**: `Dockerfile`, `app.yaml`, `cloudbuild.yaml`
+
+### Deployment Guides
+- **GCP Cloud Run**: See `GCP_DEPLOYMENT_GUIDE.md` (RECOMMENDED - simplest)
+- **GCP Compute Engine**: See `GCP_DEPLOYMENT_GUIDE.md` (more control)
+- **Local Development**: Running on `http://localhost:5000`
+
+### Deployment Cost (After Free Trial)
+- **Cloud Run**: FREE if < 2M requests/month (always-free tier)
+- **Compute Engine**: FREE micro instance (always-free tier)
+- **Total Cost**: $0-10/month for 250+ clients
+
 ## External Dependencies
 
-- **LLM Providers**: OpenAI, Google Gemini
+- **LLM Providers**: OpenAI (primary), Google Gemini (optional)
 - **Vector Database**: ChromaDB
 - **Web Framework**: FastAPI
 - **RAG Orchestration**: LangChain
@@ -70,3 +121,4 @@ The system is designed for scalability to 250+ customers, with easy backup, rest
 - **Database**: SQLite3 (built-in Python module)
 - **E-commerce Platforms**: Shopify, WooCommerce (via direct API integration)
 - **Meta E-commerce**: Integrated via backend portal API (`/api/sync` endpoint)
+- **Server Framework**: Gunicorn (production WSGI server)

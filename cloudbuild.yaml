@@ -1,0 +1,30 @@
+# Google Cloud Build configuration for automatic deployment
+steps:
+  # Build the Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/whatsapp-chatbot:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/whatsapp-chatbot:latest'
+      - '.'
+
+  # Push the image to Container Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/whatsapp-chatbot'
+
+  # Deploy to Cloud Run
+  - name: 'gcr.io/cloud-builders/gke-deploy'
+    args:
+      - run
+      - --filename=.
+      - --image=gcr.io/$PROJECT_ID/whatsapp-chatbot:$SHORT_SHA
+      - --location=us-central1
+      - --cluster=whatsapp-chatbot
+
+images:
+  - 'gcr.io/$PROJECT_ID/whatsapp-chatbot:$SHORT_SHA'
+  - 'gcr.io/$PROJECT_ID/whatsapp-chatbot:latest'
