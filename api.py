@@ -127,10 +127,95 @@ async def root():
             "POST /api/sync": "Sync products from portal API",
             "POST /api/upload-company-info": "Upload company info (JSON text)",
             "POST /api/upload-company-file": "Upload company info file (.txt)",
-            "POST /chat": "Send chat message"
+            "POST /chat": "Send chat message",
+            "GET /debug/{client_id}": "Debug training status for client"
         },
         "data_isolation": "multi-tenant with complete client/user isolation"
     }
+
+
+@app.get("/debug/{client_id}")
+async def debug_client(client_id: str):
+    """Debug endpoint to check training status for a client."""
+    import json
+    
+    result = {
+        "client_id": client_id,
+        "client_exists": False,
+        "chroma_db_exists": False,
+        "products_collection_exists": False,
+        "company_info_collection_exists": False,
+        "products_count": 0,
+        "company_info_count": 0,
+        "training_log": None,
+        "errors": []
+    }
+    
+    try:
+        # Check client registry
+        client = client_manager.get_client(client_id)
+        result["client_exists"] = client is not None
+        if client:
+            result["client_info"] = {
+                "name": client.get("name"),
+                "platform": client.get("platform"),
+                "ai_model": client.get("ai_model")
+            }
+        
+        # Check ChromaDB path
+        chroma_path = f"data/clients/{client_id}/chroma_db"
+        result["chroma_db_path"] = chroma_path
+        result["chroma_db_exists"] = os.path.exists(chroma_path)
+        
+        if result["chroma_db_exists"]:
+            # Try to load and count products
+            try:
+                from langchain_community.vectorstores import Chroma
+                from langchain_openai import OpenAIEmbeddings
+                
+                embeddings = OpenAIEmbeddings(api_key=os.getenv("OPENAI_API_KEY"))
+                
+                # Check products collection
+                try:
+                    products_store = Chroma(
+                        persist_directory=chroma_path,
+                        embedding_function=embeddings,
+                        collection_name="products"
+                    )
+                    # Get collection count
+                    collection = products_store._collection
+                    result["products_count"] = collection.count()
+                    result["products_collection_exists"] = result["products_count"] > 0
+                except Exception as e:
+                    result["errors"].append(f"Products collection error: {str(e)}")
+                
+                # Check company_info collection
+                try:
+                    company_store = Chroma(
+                        persist_directory=chroma_path,
+                        embedding_function=embeddings,
+                        collection_name="company_info"
+                    )
+                    collection = company_store._collection
+                    result["company_info_count"] = collection.count()
+                    result["company_info_collection_exists"] = result["company_info_count"] > 0
+                except Exception as e:
+                    result["errors"].append(f"Company info collection error: {str(e)}")
+                    
+            except Exception as e:
+                result["errors"].append(f"ChromaDB load error: {str(e)}")
+        
+        # Check training log
+        log_path = f"data/clients/{client_id}/training_log.txt"
+        if os.path.exists(log_path):
+            with open(log_path, 'r', encoding='utf-8') as f:
+                result["training_log"] = f.read()[-2000:]  # Last 2000 chars
+        
+        return result
+        
+    except Exception as e:
+        result["errors"].append(f"Debug error: {str(e)}")
+        return result
 
 
 @app.post("/client/create", response_model=CreateClientResponse)
