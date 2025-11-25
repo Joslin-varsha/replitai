@@ -98,27 +98,40 @@ class OpenAIAgent:
             print(f"[OPENAI_RAG] Company store exists: {self.company_store is not None}")
             
             # For general questions (policies, company info), search company_store first
-            if intent == "general_question" and self.company_store is not None:
-                print(f"[OPENAI_RAG] Searching company_info collection for general question...")
-                try:
-                    company_docs = self.company_store.similarity_search(question, k=5)
-                    print(f"[OPENAI_RAG] ✓ Found {len(company_docs)} company info documents")
-                    
-                    if company_docs:
-                        # Build context from company info
-                        context = "\n\n".join([doc.page_content for doc in company_docs])
+            if intent == "general_question":
+                print(f"[OPENAI_RAG] Intent is 'general_question' - searching company_info collection...")
+                
+                if self.company_store is not None:
+                    try:
+                        company_docs = self.company_store.similarity_search(question, k=5)
+                        print(f"[OPENAI_RAG] ✓ Found {len(company_docs)} company info documents")
                         
-                        response = self.chat([
-                            {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
-                            {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
-                        ])
-                        
-                        return {
-                            "answer": response,
-                            "sources": []  # No product sources for company info
-                        }
-                except Exception as e:
-                    print(f"[OPENAI_RAG] Company search failed: {e}, falling back to products")
+                        if company_docs:
+                            # Build context from company info
+                            context = "\n\n".join([doc.page_content for doc in company_docs])
+                            
+                            response = self.chat([
+                                {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
+                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
+                            ])
+                            
+                            return {
+                                "answer": response,
+                                "sources": []  # No product sources for company info
+                            }
+                    except Exception as e:
+                        print(f"[OPENAI_RAG] Company search failed: {e}")
+                
+                # No company info found - use direct chat WITHOUT product sources
+                print(f"[OPENAI_RAG] No company info available - using direct chat (no products)")
+                response = self.chat([
+                    {"role": "system", "content": "You are a helpful customer service assistant. Answer general questions politely. If you don't have specific information, provide a general helpful response."},
+                    {"role": "user", "content": question}
+                ])
+                return {
+                    "answer": response,
+                    "sources": []  # NO product sources for general questions
+                }
             
             if self.vector_store is None:
                 print(f"[OPENAI_RAG] ⚠️ No vector store - falling back to direct chat")
@@ -385,24 +398,39 @@ class GeminiAgent:
         """
         try:
             # For general questions (policies, company info), search company_store first
-            if intent == "general_question" and self.company_store is not None:
-                try:
-                    company_docs = self.company_store.similarity_search(question, k=5)
-                    
-                    if company_docs:
-                        context = "\n\n".join([doc.page_content for doc in company_docs])
+            if intent == "general_question":
+                print(f"[GEMINI_RAG] Intent is 'general_question' - searching company_info collection...")
+                
+                if self.company_store is not None:
+                    try:
+                        company_docs = self.company_store.similarity_search(question, k=5)
+                        print(f"[GEMINI_RAG] Found {len(company_docs)} company info documents")
                         
-                        response = self.chat([
-                            {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
-                            {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
-                        ])
-                        
-                        return {
-                            "answer": response,
-                            "sources": []
-                        }
-                except Exception as e:
-                    print(f"[GEMINI_RAG] Company search failed: {e}")
+                        if company_docs:
+                            context = "\n\n".join([doc.page_content for doc in company_docs])
+                            
+                            response = self.chat([
+                                {"role": "system", "content": "You are a helpful customer service assistant. Answer based on the company information provided."},
+                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}"}
+                            ])
+                            
+                            return {
+                                "answer": response,
+                                "sources": []
+                            }
+                    except Exception as e:
+                        print(f"[GEMINI_RAG] Company search failed: {e}")
+                
+                # No company info found - use direct chat WITHOUT product sources
+                print(f"[GEMINI_RAG] No company info available - using direct chat (no products)")
+                response = self.chat([
+                    {"role": "system", "content": "You are a helpful customer service assistant. Answer general questions politely."},
+                    {"role": "user", "content": question}
+                ])
+                return {
+                    "answer": response,
+                    "sources": []  # NO product sources for general questions
+                }
             
             if self.vector_store is None:
                 # Fallback to direct chat

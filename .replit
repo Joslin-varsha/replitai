@@ -42,4 +42,3 @@ run = ["sh", "-c", "python src/main.py"]
 [userenv]
 
 [userenv.shared]
-PORTAL_API_URL = "http://localhost/meta_commerce/getresult.php"
