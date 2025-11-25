@@ -1,0 +1,31 @@
+2025-11-25 06:11:58 2025/11/25 06:11:58 [error] 16#16: *4 FastCGI sent in stderr: "Primary script unknown" while reading response header from upstream, client: 169.254.169.126, server: , request: "GET / HTTP/1.1", upstream: "fastcgi://unix:/layers/google.php.webconfig/webconfig/app.sock:", host: "salegrowy-ai-chatbot-858613636748.us-central1.run.app"
+2025-11-25 06:12:03 POST 404 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:12:03 2025/11/25 06:12:03 [error] 16#16: *6 FastCGI sent in stderr: "Primary script unknown" while reading response header from upstream, client: 169.254.169.126, server: , request: "POST /chat HTTP/1.1", upstream: "fastcgi://unix:/layers/google.php.webconfig/webconfig/app.sock:", host: "salegrowy-ai-chatbot-858613636748.us-central1.run.app"
+2025-11-25 06:12:52 POST 404 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:12:52 2025/11/25 06:12:52 [error] 16#16: *8 FastCGI sent in stderr: "Primary script unknown" while reading response header from upstream, client: 169.254.169.126, server: , request: "POST /chat HTTP/1.1", upstream: "fastcgi://unix:/layers/google.php.webconfig/webconfig/app.sock:", host: "salegrowy-ai-chatbot-858613636748.us-central1.run.app"
+2025-11-25 06:12:58 POST 404 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:12:58 2025/11/25 06:12:58 [error] 16#16: *10 FastCGI sent in stderr: "Primary script unknown" while reading response header from upstream, client: 169.254.169.126, server: , request: "POST /chat HTTP/1.1", upstream: "fastcgi://unix:/layers/google.php.webconfig/webconfig/app.sock:", host: "salegrowy-ai-chatbot-858613636748.us-central1.run.app"
+2025-11-25 06:23:00 [2025-11-25 06:23:00 +0000] [1] [INFO] Starting gunicorn 21.2.0
+2025-11-25 06:23:00 [2025-11-25 06:23:00 +0000] [1] [INFO] Listening at: http://0.0.0.0:8080 (1)
+2025-11-25 06:23:00 [2025-11-25 06:23:00 +0000] [1] [INFO] Using worker: sync
+2025-11-25 06:23:00 [2025-11-25 06:23:00 +0000] [2] [INFO] Booting worker with pid: 2
+2025-11-25 06:23:24 POST 500 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:23:26 [2025-11-25 06:23:26 +0000] [2] [ERROR] Error handling request /chat
+2025-11-25 06:23:26 Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 135, in handle
+    self.handle_request(listener, req, client, addr)
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 178, in handle_request
+    respiter = self.wsgi(environ, resp.start_response)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FastAPI.__call__() missing 1 required positional argument: 'send'
+2025-11-25 06:23:26 169.254.169.126 - - [25/Nov/2025:06:23:26 +0000] "POST /chat HTTP/1.1" 500 0 "-" "-"
+2025-11-25 06:23:29 POST 500 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 06:23:29 [2025-11-25 06:23:29 +0000] [2] [ERROR] Error handling request /chat
+2025-11-25 06:23:29 Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 135, in handle
+    self.handle_request(listener, req, client, addr)
+  File "/usr/local/lib/python3.11/site-packages/gunicorn/workers/sync.py", line 178, in handle_request
+    respiter = self.wsgi(environ, resp.start_response)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FastAPI.__call__() missing 1 required positional argument: 'send'
+2025-11-25 06:23:29 169.254.169.126 - - [25/Nov/2025:06:23:29 +0000] "POST /chat HTTP/1.1" 500 0 "-" "-"
