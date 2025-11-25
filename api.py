@@ -792,11 +792,22 @@ def _train_from_portal_products(client_id: str, products: list):
         vectorstore = Chroma.from_documents(
             documents=chunks,
             embedding=embeddings,
-            persist_directory=db_path,
-            collection_name="products"
+            persist_directory=db_path
         )
         
         log_msg(f"  ✓ Vectors stored in: {db_path}")
+        
+        # Sync to GCS if running in production (GCP)
+        try:
+            from gcs_storage import gcs_storage
+            if gcs_storage and gcs_storage.use_gcs:
+                log_msg(f"\n[5/5] Syncing to Google Cloud Storage...")
+                if gcs_storage.sync_to_gcs(client_id):
+                    log_msg(f"  ✓ Synced to GCS for persistence!")
+                else:
+                    log_msg(f"  ⚠️ GCS sync failed, data may not persist after restart")
+        except Exception as e:
+            log_msg(f"  ⚠️ GCS sync skipped: {e}")
         
         # Save metadata
         metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"

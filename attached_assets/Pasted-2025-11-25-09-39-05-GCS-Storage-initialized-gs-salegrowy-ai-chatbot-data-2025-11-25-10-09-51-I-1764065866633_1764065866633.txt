@@ -1,0 +1,45 @@
+2025-11-25 09:39:05 ? GCS Storage initialized: gs://salegrowy-ai-chatbot-data
+2025-11-25 10:09:51 INFO:     Started server process [1]
+2025-11-25 10:09:51 INFO:     Waiting for application startup.
+2025-11-25 10:09:51 INFO:     Application startup complete.
+2025-11-25 10:09:51 INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+
+D:\replitprojects\mutichatgit>gcloud run services logs read salegrowy-ai-chatbot --limit 50 --region us-central1
+2025-11-25 09:15:15 [OPENAI_RAG]     ? Adding source: Geometric Bird Graphic T-Shirt | Black Oversized Neon Abstract Tee | Unisex
+2025-11-25 09:15:15 [OPENAI_RAG] ? Final unique sources extracted: 2
+2025-11-25 09:15:15 INFO:     169.254.169.126:10356 - "POST /chat HTTP/1.1" 200 OK
+2025-11-25 09:24:04 INFO:     Started server process [1]
+2025-11-25 09:24:04 INFO:     Waiting for application startup.
+2025-11-25 09:24:04 INFO:     Application startup complete.
+2025-11-25 09:24:04 INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+2025-11-25 09:25:27 INFO:     Shutting down
+2025-11-25 09:25:27 INFO:     Waiting for application shutdown.
+2025-11-25 09:25:27 INFO:     Application shutdown complete.
+2025-11-25 09:25:27 INFO:     Finished server process [1]
+2025-11-25 09:39:05 INFO:     Shutting down
+2025-11-25 09:39:05 INFO:     Waiting for application shutdown.
+2025-11-25 09:39:05 INFO:     Application shutdown complete.
+2025-11-25 09:39:05 INFO:     Finished server process [1]
+2025-11-25 09:39:05 ? GCS Storage initialized: gs://salegrowy-ai-chatbot-data
+2025-11-25 10:09:51 INFO:     Started server process [1]
+2025-11-25 10:09:51 INFO:     Waiting for application startup.
+2025-11-25 10:09:51 INFO:     Application startup complete.
+2025-11-25 10:09:51 INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+2025-11-25 10:16:37 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/api/sync?client_id=meta_store_1
+2025-11-25 10:16:38 ? GCS Storage initialized: gs://salegrowy-ai-chatbot-data
+2025-11-25 10:16:38 [SYNC] Calling portal API: https://app.salegrowy.com/api/meta-products?client_id=meta_store_1
+2025-11-25 10:16:38 [SYNC] Received 2 products from portal
+2025-11-25 10:16:38 INFO:     169.254.169.126:26304 - "POST /api/sync?client_id=meta_store_1 HTTP/1.1" 200 OK
+2025-11-25 10:17:04 POST 200 https://salegrowy-ai-chatbot-858613636748.us-central1.run.app/chat
+2025-11-25 10:17:04 ============================================================
+2025-11-25 10:17:04 Training AI for meta_store_1 from Portal Products
+2025-11-25 10:17:04 ============================================================
+2025-11-25 10:17:04 [RAG DEBUG] Production mode - downloading from GCS...
+2025-11-25 10:17:04 [GCS] No data found in gs://salegrowy-ai-chatbot-data/data/clients/meta_store_1/chroma_db
+2025-11-25 10:17:04 [RAG DEBUG] ?? No data in GCS for meta_store_1
+2025-11-25 10:17:04 [RAG DEBUG] Client: meta_store_1
+2025-11-25 10:17:04 [RAG DEBUG] Vector store path: data/clients/meta_store_1/chroma_db
+2025-11-25 10:17:04 [RAG DEBUG] Path exists: True
+2025-11-25 10:17:04 [RAG DEBUG] ? Vector store found! Using openai model
+2025-11-25 10:17:04 [RAG DEBUG] ?? No API key found for openai
+2025-11-25 10:17:04 INFO:     169.254.169.126:65516 - "POST /chat HTTP/1.1" 200 OK
