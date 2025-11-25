@@ -85,6 +85,18 @@ class ChatController:
                             "conversation_id": conversation_id
                         }
             
+            # Check if message is a simple greeting (BEFORE any search)
+            if self._is_greeting(message):
+                greeting_response = self._get_greeting_response(message)
+                self.memory.add_message(conversation_id, "assistant", greeting_response, client_id=client_id)
+                return {
+                    "success": True,
+                    "answer": greeting_response,
+                    "tools_used": [],
+                    "sources": [],  # NO product sources for greetings
+                    "conversation_id": conversation_id
+                }
+            
             # Check if user is asking to track an order (BEFORE RAG search)
             if self._is_order_tracking_request(message):
                 order_id = self._extract_order_id(message)
@@ -162,6 +174,47 @@ class ChatController:
                 "answer": "I apologize, but I encountered an error. Please try again.",
                 "error": str(e)
             }
+    
+    def _is_greeting(self, message: str) -> bool:
+        """Detect if message is a simple greeting (no product intent)."""
+        message_lower = message.lower().strip()
+        
+        greetings = [
+            'hi', 'hello', 'hey', 'hii', 'hiii', 'hiiii',
+            'helo', 'hellow', 'hlo', 'hlw',
+            'good morning', 'good afternoon', 'good evening', 'good night',
+            'gm', 'gn', 'morning', 'evening',
+            'namaste', 'namaskar', 'vanakkam',
+            'hola', 'bonjour', 'ciao',
+            'sup', 'wassup', 'whats up', "what's up",
+            'yo', 'heya', 'hiya', 'howdy',
+            'greetings', 'salutations'
+        ]
+        
+        if message_lower in greetings:
+            return True
+        
+        for greeting in greetings:
+            if message_lower == greeting or message_lower.startswith(greeting + ' ') or message_lower.startswith(greeting + '!'):
+                if len(message_lower.split()) <= 3:
+                    return True
+        
+        return False
+    
+    def _get_greeting_response(self, message: str) -> str:
+        """Generate a friendly greeting response."""
+        import random
+        
+        responses = [
+            "Hello! How can I help you today?",
+            "Hi there! What can I assist you with?",
+            "Hey! Looking for something specific today?",
+            "Hello! Feel free to ask me about our products or your orders.",
+            "Hi! I'm here to help. What would you like to know?",
+            "Hey there! How can I assist you today?"
+        ]
+        
+        return random.choice(responses)
     
     def _is_order_tracking_request(self, message: str) -> bool:
         """Detect if user is asking to track an order."""
