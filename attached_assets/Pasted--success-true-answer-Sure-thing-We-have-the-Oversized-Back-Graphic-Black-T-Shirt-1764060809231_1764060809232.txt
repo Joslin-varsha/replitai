@@ -1,0 +1,87 @@
+{
+    "success": true,
+    "answer": "Sure thing! We have the Oversized Back Graphic Black T-Shirt by Mayilo available in various sizes. Feel free to pick your preferred size!",
+    "sources": [
+        {
+            "product": "Oversized Back Graphic Black T-Shirt – Statement Tee",
+            "product_id": "9371752235238",
+            "price": "$599.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/oversized-back-graphic-printed-black-t-shirt",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/backprint.png?v=1753787681"
+        },
+        {
+            "product": "Oversized Back Graphic Black T-Shirt – Statement Tee",
+            "product_id": "9371752235238",
+            "price": "$599.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/oversized-back-graphic-printed-black-t-shirt",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/backprint.png?v=1753787681"
+        },
+        {
+            "product": "Oversized Back Graphic Black T-Shirt – Statement Tee",
+            "product_id": "9371752235238",
+            "price": "$599.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/oversized-back-graphic-printed-black-t-shirt",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/backprint.png?v=1753787681"
+        },
+        {
+            "product": "Men’s Black Abstract Printed T-Shirt – Casual Round Neck Graphic Tee",
+            "product_id": "9395472335078",
+            "price": "$689.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/men-s-black-abstract-printed-t-shirt-casual-round-neck-graphic-tee",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/aop2-min.png?v=1756811024"
+        },
+        {
+            "product": "Men’s Black Abstract Printed T-Shirt – Casual Round Neck Graphic Tee",
+            "product_id": "9395472335078",
+            "price": "$689.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/men-s-black-abstract-printed-t-shirt-casual-round-neck-graphic-tee",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/aop2-min.png?v=1756811024"
+        },
+        {
+            "product": "Men’s Black Abstract Printed T-Shirt – Casual Round Neck Graphic Tee",
+            "product_id": "9395472335078",
+            "price": "$689.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/men-s-black-abstract-printed-t-shirt-casual-round-neck-graphic-tee",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/aop2-min.png?v=1756811024"
+        },
+        {
+            "product": "Beast Mode On T-shirt - Black",
+            "product_id": "9361637572838",
+            "price": "$489.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/beast-mode-on-t-shirt-black",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/11_814c202e-e0cc-40e0-9b50-bce86bbbaa48.png?v=1752407335"
+        },
+        {
+            "product": "Flash T-Shirt – Black Marvel Graphic Tee",
+            "product_id": "9362301485286",
+            "price": "$389.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/flash-t-shirts-black",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/Flash_-_Black.png?v=1752486814"
+        },
+        {
+            "product": "Thor T-shirts - Black",
+            "product_id": "9361638588646",
+            "price": "$489.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/thor-t-shirts-black",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/3.png?v=1752405347"
+        },
+        {
+            "product": "Stylish Iron Man Face Black T-Shirt",
+            "product_id": "9362302042342",
+            "price": "$389.00",
+            "vendor": "Mayilo",
+            "url": "https://ujz3xw-fj.myshopify.com/products/iron-man-t-shirts-black",
+            "image": "https://cdn.shopify.com/s/files/1/0758/7620/4774/files/qyvp7ir9uw0g4wc0.png?v=1752486857"
+        }
+    ],
+    "error": null
+}

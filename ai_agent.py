@@ -205,8 +205,9 @@ class OpenAIAgent:
             ])
             
             # Extract CLEAN, CONSISTENT sources (same format across all platforms)
-            # Return only best 1-5 products based on relevance
+            # Deduplicate by product_id to avoid showing same product multiple times
             sources = []
+            seen_product_ids = set()
             print(f"[OPENAI_RAG] Extracting sources from top {len(docs_for_sources)} documents...")
             for i, doc in enumerate(docs_for_sources):
                 # Start with metadata (already clean)
@@ -215,6 +216,12 @@ class OpenAIAgent:
                     source_dict = doc.metadata.copy()
                 
                 print(f"[OPENAI_RAG]   Source {i}: raw_metadata={source_dict}")
+                
+                # Skip if we've already seen this product_id (deduplication)
+                product_id = source_dict.get('product_id')
+                if product_id and product_id in seen_product_ids:
+                    print(f"[OPENAI_RAG]     ⏭️ Skipping duplicate product_id: {product_id}")
+                    continue
                 
                 # Only include standard fields: product, price, product_id, vendor, url, image
                 clean_source = {}
@@ -243,10 +250,12 @@ class OpenAIAgent:
                 if clean_source.get('product'):
                     print(f"[OPENAI_RAG]     ✓ Adding source: {clean_source['product']}")
                     sources.append(clean_source)
+                    if product_id:
+                        seen_product_ids.add(product_id)
                 else:
                     print(f"[OPENAI_RAG]     ❌ No product found, skipping this source")
             
-            print(f"[OPENAI_RAG] ✓ Final sources extracted: {len(sources)}")
+            print(f"[OPENAI_RAG] ✓ Final unique sources extracted: {len(sources)}")
             return {
                 "answer": response,
                 "sources": sources
@@ -401,13 +410,19 @@ class GeminiAgent:
                 }
             ])
             
-            # Extract CLEAN, CONSISTENT sources - return top 1-5 products
+            # Extract CLEAN, CONSISTENT sources - deduplicate by product_id
             sources = []
+            seen_product_ids = set()
             for doc in docs_for_sources:
                 # Start with metadata (already clean)
                 source_dict = {}
                 if hasattr(doc, 'metadata') and doc.metadata:
                     source_dict = doc.metadata.copy()
+                
+                # Skip if we've already seen this product_id (deduplication)
+                product_id = source_dict.get('product_id')
+                if product_id and product_id in seen_product_ids:
+                    continue
                 
                 # Only include standard fields: product, price, product_id, vendor, url, image
                 clean_source = {}
@@ -434,6 +449,8 @@ class GeminiAgent:
                 
                 if clean_source.get('product'):
                     sources.append(clean_source)
+                    if product_id:
+                        seen_product_ids.add(product_id)
             
             return {
                 "answer": response,
