@@ -145,5 +145,5 @@ zipp==3.23.0
 zstandard==0.25.0
 openpyxl
 pandas
-gcsfs==2024.10.0
+gcsfs==2025.10.0
 google-cloud-storage==2.18.0
