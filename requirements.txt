@@ -146,3 +146,4 @@ zstandard==0.25.0
 openpyxl
 pandas
 gcsfs==2024.10.1
+google-cloud-storage==2.18.0
