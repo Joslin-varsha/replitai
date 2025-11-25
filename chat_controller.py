@@ -145,8 +145,8 @@ class ChatController:
                     client_id, conversation_id, message, context, config
                 )
             else:
-                # Use simple RAG agent
-                response = self._process_with_rag(client_id, message)
+                # Use simple RAG agent - pass intent for proper collection selection
+                response = self._process_with_rag(client_id, message, intent=intent)
             
             # Save assistant response
             self.memory.add_message(
@@ -684,8 +684,14 @@ Always be helpful, professional, patient, and conversational."""
             "sources": []
         }
     
-    def _process_with_rag(self, client_id: str, message: str) -> Dict[str, Any]:
-        """Process with simple RAG (no function calling)."""
+    def _process_with_rag(self, client_id: str, message: str, intent: str = "product_search") -> Dict[str, Any]:
+        """Process with simple RAG (no function calling).
+        
+        Args:
+            client_id: Client identifier
+            message: User message
+            intent: Detected intent - 'product_search' or 'general_question'
+        """
         # Get or load RAG agent
         if client_id not in self.loaded_agents:
             agent = self._load_rag_agent(client_id)
@@ -695,7 +701,8 @@ Always be helpful, professional, patient, and conversational."""
         agent = self.loaded_agents.get(client_id)
         
         if agent:
-            result = agent.answer_question(message)
+            # Pass intent to determine which collection to search
+            result = agent.answer_question(message, intent=intent)
             return {
                 "answer": result["answer"],
                 "sources": result["sources"],
