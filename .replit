@@ -35,10 +35,6 @@ waitForPort = 5000
 localPort = 5000
 externalPort = 80
 
-[[ports]]
-localPort = 33367
-externalPort = 3000
-
 [deployment]
 deploymentTarget = "gce"
 run = ["sh", "-c", "python src/main.py"]
