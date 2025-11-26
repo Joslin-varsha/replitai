@@ -146,9 +146,10 @@ class ChatController:
                     client_id, conversation_id, message, context, config
                 )
             else:
-                # Use simple RAG agent - pass intent for proper collection selection
+                # Use simple RAG agent - pass intent and conversation history for context
                 print(f"[CHAT_CONTROLLER] Passing intent '{intent}' to _process_with_rag")
-                response = self._process_with_rag(client_id, message, intent=intent)
+                conversation_history = self._build_message_history(context)
+                response = self._process_with_rag(client_id, message, intent=intent, conversation_history=conversation_history)
             
             # Save assistant response
             self.memory.add_message(
@@ -699,13 +700,14 @@ Always be helpful, professional, patient, and conversational."""
             "sources": []
         }
     
-    def _process_with_rag(self, client_id: str, message: str, intent: str = "product_search") -> Dict[str, Any]:
+    def _process_with_rag(self, client_id: str, message: str, intent: str = "product_search", conversation_history: List[Dict] = None) -> Dict[str, Any]:
         """Process with simple RAG (no function calling).
         
         Args:
             client_id: Client identifier
             message: User message
             intent: Detected intent - 'product_search' or 'general_question'
+            conversation_history: List of previous messages for context
         """
         # Get or load RAG agent
         if client_id not in self.loaded_agents:
@@ -716,8 +718,8 @@ Always be helpful, professional, patient, and conversational."""
         agent = self.loaded_agents.get(client_id)
         
         if agent:
-            # Pass intent to determine which collection to search
-            result = agent.answer_question(message, intent=intent)
+            # Pass intent and conversation history for context-aware responses
+            result = agent.answer_question(message, intent=intent, conversation_history=conversation_history or [])
             return {
                 "answer": result["answer"],
                 "sources": result["sources"],

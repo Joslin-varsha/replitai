@@ -84,18 +84,38 @@ class OpenAIAgent:
         except Exception as e:
             return f"Error: {str(e)}"
     
-    def answer_question(self, question: str, intent: str = "product_search") -> Dict[str, Any]:
-        """Answer a question using RAG with improved retrieval.
+    def answer_question(self, question: str, intent: str = "product_search", conversation_history: list = None) -> Dict[str, Any]:
+        """Answer a question using RAG with improved retrieval and conversation memory.
         
         Args:
             question: User's question
             intent: Detected intent - 'product_search' or 'general_question'
+            conversation_history: List of previous messages for context
         """
         try:
             print(f"\n[OPENAI_RAG] Starting answer_question: '{question}'")
             print(f"[OPENAI_RAG] Intent: {intent}")
+            print(f"[OPENAI_RAG] Conversation history: {len(conversation_history or [])} messages")
             print(f"[OPENAI_RAG] Vector store exists: {self.vector_store is not None}")
             print(f"[OPENAI_RAG] Company store exists: {self.company_store is not None}")
+            
+            # Human-like system prompt with personality
+            system_prompt = """You are a friendly, helpful customer service assistant. Your personality:
+- Be warm and conversational (like talking to a friend, not a robot)
+- Use the customer's context from previous messages when relevant
+- Keep answers SHORT (2-3 sentences max) - no long paragraphs
+- If something is unclear, ask a simple follow-up question
+- Be empathetic and understanding
+
+Remember previous conversation context to give personalized responses."""
+
+            # Build messages with conversation history
+            messages = [{"role": "system", "content": system_prompt}]
+            
+            # Add last 5 messages from conversation history for context
+            if conversation_history:
+                for msg in conversation_history[-5:]:
+                    messages.append({"role": msg["role"], "content": msg["content"]})
             
             # For general questions (policies, company info), search company_store first
             if intent == "general_question":
@@ -110,10 +130,8 @@ class OpenAIAgent:
                             # Build context from company info
                             context = "\n\n".join([doc.page_content for doc in company_docs])
                             
-                            response = self.chat([
-                                {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Only include the most important information. No long paragraphs."},
-                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}\n\nAnswer in 2-3 sentences with only key facts:"}
-                            ])
+                            messages.append({"role": "user", "content": f"Company Information:\n{context}\n\nCustomer asks: {question}\n\nAnswer naturally in 2-3 sentences:"})
+                            response = self.chat(messages)
                             
                             return {
                                 "answer": response,
@@ -124,10 +142,8 @@ class OpenAIAgent:
                 
                 # No company info found - use direct chat WITHOUT product sources
                 print(f"[OPENAI_RAG] No company info available - using direct chat (no products)")
-                response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Be helpful but brief."},
-                    {"role": "user", "content": f"{question}\n\nAnswer briefly in 2-3 sentences:"}
-                ])
+                messages.append({"role": "user", "content": question})
+                response = self.chat(messages)
                 return {
                     "answer": response,
                     "sources": []  # NO product sources for general questions
@@ -135,11 +151,9 @@ class OpenAIAgent:
             
             if self.vector_store is None:
                 print(f"[OPENAI_RAG] ⚠️ No vector store - falling back to direct chat")
-                # Fallback to direct chat
-                response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant."},
-                    {"role": "user", "content": question}
-                ])
+                # Fallback to direct chat with conversation context
+                messages.append({"role": "user", "content": question})
+                response = self.chat(messages)
                 return {
                     "answer": response,
                     "sources": []
@@ -248,17 +262,12 @@ class OpenAIAgent:
             # Build context from most relevant docs (for LLM reasoning)
             context = "\n\n".join([doc.page_content for doc in docs_for_context])
             
-            # Generate SHORT, FRIENDLY answer (like human texting)
-            response = self.chat([
-                {
-                    "role": "system",
-                    "content": "You are a friendly customer service assistant. Answer in 1-2 sentences max, natural and conversational. Keep it short and simple like texting. Don't list specifications or details."
-                },
-                {
-                    "role": "user",
-                    "content": f"Products:\n{context}\n\nCustomer: {question}\n\nReply in 1-2 sentences, friendly and short."
-                }
-            ])
+            # Generate SHORT, FRIENDLY answer with conversation history
+            messages.append({
+                "role": "user",
+                "content": f"Products available:\n{context}\n\nCustomer asks: {question}\n\nReply naturally in 1-2 sentences, friendly and helpful."
+            })
+            response = self.chat(messages)
             
             # Extract CLEAN, CONSISTENT sources (same format across all platforms)
             # Deduplicate by product NAME (normalized) to avoid showing same product multiple times
@@ -389,14 +398,32 @@ class GeminiAgent:
         except Exception as e:
             return f"Error: {str(e)}"
     
-    def answer_question(self, question: str, intent: str = "product_search") -> Dict[str, Any]:
-        """Answer a question using RAG with improved retrieval.
+    def answer_question(self, question: str, intent: str = "product_search", conversation_history: list = None) -> Dict[str, Any]:
+        """Answer a question using RAG with improved retrieval and conversation memory.
         
         Args:
             question: User's question
             intent: Detected intent - 'product_search' or 'general_question'
+            conversation_history: List of previous messages for context
         """
         try:
+            # Human-like system prompt with personality
+            system_prompt = """You are a friendly, helpful customer service assistant. Your personality:
+- Be warm and conversational (like talking to a friend, not a robot)
+- Use the customer's context from previous messages when relevant
+- Keep answers SHORT (2-3 sentences max) - no long paragraphs
+- If something is unclear, ask a simple follow-up question
+- Be empathetic and understanding
+
+Remember previous conversation context to give personalized responses."""
+
+            # Build conversation context for Gemini (simpler format)
+            history_context = ""
+            if conversation_history:
+                for msg in conversation_history[-5:]:
+                    role = "Customer" if msg["role"] == "user" else "Assistant"
+                    history_context += f"{role}: {msg['content']}\n"
+            
             # For general questions (policies, company info), search company_store first
             if intent == "general_question":
                 print(f"[GEMINI_RAG] Intent is 'general_question' - searching company_info collection...")
@@ -409,10 +436,8 @@ class GeminiAgent:
                         if company_docs:
                             context = "\n\n".join([doc.page_content for doc in company_docs])
                             
-                            response = self.chat([
-                                {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Only include the most important information. No long paragraphs."},
-                                {"role": "user", "content": f"Company Information:\n{context}\n\nQuestion: {question}\n\nAnswer in 2-3 sentences with only key facts:"}
-                            ])
+                            prompt = f"{system_prompt}\n\nPrevious conversation:\n{history_context}\n\nCompany Information:\n{context}\n\nCustomer asks: {question}\n\nAnswer naturally in 2-3 sentences:"
+                            response = self.chat([{"role": "user", "content": prompt}])
                             
                             return {
                                 "answer": response,
@@ -423,21 +448,17 @@ class GeminiAgent:
                 
                 # No company info found - use direct chat WITHOUT product sources
                 print(f"[GEMINI_RAG] No company info available - using direct chat (no products)")
-                response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant. Give SHORT, CONCISE answers (2-3 sentences max). Be helpful but brief."},
-                    {"role": "user", "content": f"{question}\n\nAnswer briefly in 2-3 sentences:"}
-                ])
+                prompt = f"{system_prompt}\n\nPrevious conversation:\n{history_context}\n\nCustomer asks: {question}\n\nAnswer naturally:"
+                response = self.chat([{"role": "user", "content": prompt}])
                 return {
                     "answer": response,
                     "sources": []  # NO product sources for general questions
                 }
             
             if self.vector_store is None:
-                # Fallback to direct chat
-                response = self.chat([
-                    {"role": "system", "content": "You are a helpful customer service assistant."},
-                    {"role": "user", "content": question}
-                ])
+                # Fallback to direct chat with context
+                prompt = f"{system_prompt}\n\nPrevious conversation:\n{history_context}\n\nCustomer asks: {question}\n\nAnswer naturally:"
+                response = self.chat([{"role": "user", "content": prompt}])
                 return {
                     "answer": response,
                     "sources": []
@@ -514,17 +535,9 @@ class GeminiAgent:
             # Build context from most relevant docs
             context = "\n\n".join([doc.page_content for doc in docs_for_context])
             
-            # Generate SHORT, FRIENDLY answer (like human texting)
-            response = self.chat([
-                {
-                    "role": "system",
-                    "content": "You are a friendly customer service assistant. Answer in 1-2 sentences max, natural and conversational. Keep it short and simple like texting. Don't list specifications or details."
-                },
-                {
-                    "role": "user",
-                    "content": f"Products:\n{context}\n\nCustomer: {question}\n\nReply in 1-2 sentences, friendly and short."
-                }
-            ])
+            # Generate SHORT, FRIENDLY answer with conversation history
+            prompt = f"{system_prompt}\n\nPrevious conversation:\n{history_context}\n\nProducts available:\n{context}\n\nCustomer asks: {question}\n\nReply naturally in 1-2 sentences, friendly and helpful."
+            response = self.chat([{"role": "user", "content": prompt}])
             
             # Extract CLEAN, CONSISTENT sources - deduplicate by product NAME
             sources = []
