@@ -13,16 +13,36 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 - **AI Agents**: OpenAI/Gemini (`ai_agent.py`)
 - **Chat Controller**: RAG router with intent detection (`chat_controller.py`)
 - **Memory**: Conversation history with 5-message context (`conversation_memory.py`)
-- **Storage**: ChromaDB vectors + SQLite conversations, synced to GCS
+- **Storage**: ChromaDB vectors (zip-based GCS persistence)
 - **Client Registry**: Per-client isolation with GCS persistence (`client_manager.py`)
+
+## Storage Architecture (Zip-Based)
+
+### Training Flow
+1. Generate embeddings (1 per product, no chunking)
+2. Persist vector store locally
+3. Zip the vector store directory
+4. Upload zip to GCS (async, non-blocking)
+
+### Runtime Flow
+1. On FastAPI startup, check local vector store
+2. If missing, download zip from GCS
+3. Unzip to local disk and load
+4. Runtime queries NEVER access GCS
+
+### Storage Rules
+- GCS is source of truth
+- Docker disk is temporary cache
+- No continuous sync between Docker and GCS
 
 ## Key Features
 
+- 1 embedding per product (no chunking) - faster training
+- Async GCS uploads (non-blocking training)
 - Dual-strategy product search (exact + fuzzy matching)
 - Intent detection (greetings, product_search, order_tracking, general_question)
 - Human-like conversational responses (2-3 sentences, warm tone)
 - Memory-based conversations (remembers last 5 messages)
-- GCS persistence for Cloud Run deployments
 
 ## Platforms Supported
 
@@ -35,14 +55,14 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 ## File Structure
 
 ```
-api.py                  # Main FastAPI server
+api.py                  # Main FastAPI server with startup GCS restore
 ai_agent.py             # OpenAI/Gemini agents with RAG
 chat_controller.py      # Intent detection & routing
 conversation_memory.py  # SQLite conversation storage
 client_manager.py       # Client registry with GCS sync
-gcs_storage.py          # GCS helper for ChromaDB
-training/               # Training scripts per platform
-data/clients/           # Per-client data (local)
+gcs_storage.py          # Zip-based GCS helper for ChromaDB
+training/               # Training scripts per platform (no chunking)
+data/clients/           # Per-client data (local cache)
 ```
 
 ## Environment Variables
@@ -58,6 +78,16 @@ GCS_BUCKET              # Cloud storage bucket
 - **Platform**: GCP Cloud Run
 - **Staging**: Deploy with `--no-traffic --tag staging`
 - **Go Live**: Shift traffic after testing
+- **Data**: Excluded from Docker image via `.dockerignore`, comes from GCS
+
+## Recent Changes (Dec 2024)
+
+- Refactored to zip-based GCS storage (no individual file uploads)
+- Removed document chunking (1 embedding per product)
+- Added async GCS upload (non-blocking training)
+- Added FastAPI startup restore from GCS
+- Created `.dockerignore` to exclude data/ from Docker image
+- Created `Procfile` for GCP Cloud Build
 
 ## Documentation
 

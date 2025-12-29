@@ -10,6 +10,10 @@ ARCHITECTURE: VIA BACKEND API
 Flow:
     training script → /api/products → backend Meta API → Meta Catalog → products
 
+Storage Architecture:
+    - 1 embedding per product (no chunking)
+    - Persist locally → Zip → Upload to GCS (async, non-blocking)
+
 Usage:
     python training/train_from_meta.py meta_store_1 http://localhost:5000
 """
@@ -18,14 +22,11 @@ import sys
 import os
 import requests
 
-# Add parent directory to path to import modules from root
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import Chroma
-from client_config import ClientConfig
 from client_manager import ClientManager
 from dotenv import load_dotenv
 
@@ -66,16 +67,15 @@ def fetch_products_from_api(client_id: str, api_url: str):
 
 
 def products_to_documents(products: list):
-    """Convert products to documents with metadata for embedding.
-    
-    Intelligently extracts product info from different API formats including Meta.
+    """
+    Convert products to documents with metadata for embedding.
+    Creates 1 document per product (no chunking).
     """
     from langchain_core.documents import Document
     
     documents = []
     
     for product in products:
-        # Intelligently extract product name
         product_name = (product.get('name') or 
                        product.get('title') or 
                        product.get('product_name') or 
@@ -93,7 +93,6 @@ def products_to_documents(products: list):
             text += f"SKU: {product_sku}\n"
         text += f"Price: ${product_price}\n"
         
-        # Try different description field names
         description = (product.get('description') or 
                       product.get('short_description') or '')
         if description:
@@ -117,7 +116,6 @@ def products_to_documents(products: list):
         if product.get('availability'):
             text += f"Availability: {product.get('availability')}\n"
         
-        # Add variants
         variants = product.get('variants', [])
         if variants:
             text += f"Available Variants:\n"
@@ -135,9 +133,6 @@ def products_to_documents(products: list):
                     text += f" (Stock: {stock})"
                 text += "\n"
         
-        text += "\n---\n"
-        
-        # Create metadata with only non-empty fields
         metadata = {
             "product": product_name,
             "product_id": product_id,
@@ -149,13 +144,11 @@ def products_to_documents(products: list):
         if product.get('category') or product.get('categories'):
             metadata["category"] = str(product.get('category') or product.get('categories'))
         
-        # Add product URL (from Meta product_url or url field)
         if product.get('url'):
             metadata["url"] = product.get('url')
         elif product.get('product_url'):
             metadata["url"] = product.get('product_url')
         
-        # Add image URL (first image if available)
         if product.get('image') and isinstance(product.get('image'), dict):
             image_url = product.get('image').get('url')
             if image_url:
@@ -178,23 +171,17 @@ def products_to_documents(products: list):
 def train_from_meta(client_id: str, api_url: str):
     """
     Train AI chatbot from Meta products via backend API.
-    Backend handles Meta API integration.
-    
-    Args:
-        client_id: Client identifier
-        api_url: Backend API URL
+    Uses 1 embedding per product (no chunking) for faster training.
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from Meta Products")
     print(f"Backend API: {api_url}")
     print(f"{'='*70}\n")
     
-    # Step 1: Verify client exists
-    print(f"[1/5] Verifying client exists...")
+    print(f"[1/4] Verifying client exists...")
     print(f"  ✓ Client '{client_id}' verified")
     
-    # Step 2: Fetch products from backend API
-    print(f"\n[2/5] Fetching Meta products from API...")
+    print(f"\n[2/4] Fetching Meta products from API...")
     products = fetch_products_from_api(client_id, api_url)
     
     if not products:
@@ -203,25 +190,12 @@ def train_from_meta(client_id: str, api_url: str):
     
     print(f"  ✓ Found {len(products)} products")
     
-    # Step 3: Convert to documents with metadata
-    print(f"\n[3/5] Converting products to documents...")
+    print(f"\n[3/4] Converting products to documents (1 per product, no chunking)...")
     documents = products_to_documents(products)
-    print(f"  ✓ Created {len(documents)} documents with metadata")
+    print(f"  ✓ Created {len(documents)} documents")
     
-    # Step 4: Split into chunks while preserving metadata
-    print(f"\n[4/5] Splitting into chunks...")
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=2000,
-        chunk_overlap=100,
-        length_function=len
-    )
-    split_docs = text_splitter.split_documents(documents)
-    print(f"  ✓ Created {len(split_docs)} chunks (optimized for speed)")
+    print(f"\n[4/4] Creating embeddings and training vector store...")
     
-    # Step 5: Create embeddings and train vector store
-    print(f"\n[5/5] Creating embeddings and training vector store...")
-    
-    # Determine embedding model
     embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
     
     try:
@@ -235,30 +209,32 @@ def train_from_meta(client_id: str, api_url: str):
                 api_key=os.getenv("OPENAI_API_KEY")
             )
         
-        # Create vector store with documents (preserves metadata)
         vector_store_path = f"data/clients/{client_id}/chroma_db"
+        
+        import shutil
+        if os.path.exists(vector_store_path):
+            shutil.rmtree(vector_store_path)
+        os.makedirs(vector_store_path, exist_ok=True)
+        
         vector_store = Chroma.from_documents(
-            documents=split_docs,
+            documents=documents,
             embedding=embeddings,
             persist_directory=vector_store_path,
             collection_name="products"
         )
         
-        # Persist locally
         vector_store.persist()
         
         print(f"  ✓ Training complete!")
         print(f"  ✓ Vector store saved to: {vector_store_path}")
+        print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
         
-        # Sync to GCS if running in production (GCP)
         try:
             from gcs_storage import gcs_storage
             if gcs_storage.use_gcs:
-                print(f"\n[6/6] Syncing to Google Cloud Storage...")
-                if gcs_storage.sync_to_gcs(client_id):
-                    print(f"  ✓ Synced to GCS for persistence!")
-                else:
-                    print(f"  ⚠️ GCS sync failed, data may not persist after restart")
+                print(f"\n[ASYNC] Starting background GCS upload...")
+                gcs_storage.sync_to_gcs_async(client_id)
+                print(f"  ✓ Training finished! GCS upload continues in background.")
         except Exception as e:
             print(f"  ⚠️ GCS sync skipped: {e}")
         
@@ -266,6 +242,8 @@ def train_from_meta(client_id: str, api_url: str):
         
     except Exception as e:
         print(f"  ❌ Error training vector store: {e}")
+        import traceback
+        traceback.print_exc()
         return False
 
 
@@ -277,10 +255,8 @@ if __name__ == "__main__":
         sys.exit(1)
     
     client_id = sys.argv[1]
-    # Default to localhost:5000 if not provided
     api_url = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else "http://localhost:5000"
     
-    # Load client manager to verify client exists
     client_manager = ClientManager()
     client = client_manager.get_client(client_id)
     

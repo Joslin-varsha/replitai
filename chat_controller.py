@@ -819,16 +819,8 @@ Always be helpful, professional, patient, and conversational."""
         ai_model = client_info.get("ai_model", "openai")
         
         # Always use local path for ChromaDB (it needs local filesystem)
+        # Runtime NEVER accesses GCS - data is restored on startup
         vector_store_path = f"data/clients/{client_id}/chroma_db"
-        
-        # In production (GCP), download from GCS first if local doesn't exist
-        if gcs_storage and gcs_storage.use_gcs:
-            if not os.path.exists(vector_store_path):
-                print(f"[RAG DEBUG] Production mode - downloading from GCS...")
-                if gcs_storage.download_from_gcs(client_id):
-                    print(f"[RAG DEBUG] ✓ Downloaded vector store from GCS")
-                else:
-                    print(f"[RAG DEBUG] ⚠️ No data in GCS for {client_id}")
         
         # Check if vector store exists (locally)
         exists = os.path.exists(vector_store_path)

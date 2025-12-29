@@ -1,24 +1,31 @@
 """
-GCS Storage Helper
-Automatically handles persistence to Google Cloud Storage for production deployments
+GCS Storage Helper - Zip-Based Architecture
+- Training: Persist locally → Zip → Upload to GCS (async, non-blocking)
+- Runtime: Check local → Download zip from GCS → Unzip → Load
+- GCS is source of truth, Docker disk is temporary cache
 """
 
 import os
-import json
-from typing import Optional
+import time
 import shutil
+import zipfile
+import threading
+from typing import Optional, Dict
 
 
 class GCSStorage:
-    """Helper for GCS persistence in Cloud Run."""
+    """Helper for GCS persistence using zip-based storage."""
     
     def __init__(self):
         """Initialize GCS storage helper."""
-        self.is_gcp = os.getenv("GAE_APPLICATION") is not None or os.getenv("CLOUD_RUN_JOB_NAME") is not None or os.getenv("K_CONFIGURATION") is not None
+        self.is_gcp = os.getenv("GAE_APPLICATION") is not None or \
+                      os.getenv("CLOUD_RUN_JOB_NAME") is not None or \
+                      os.getenv("K_CONFIGURATION") is not None
         self.bucket_name = os.getenv("GCS_BUCKET", "salegrowy-ai-chatbot-data")
         self.use_gcs = self.is_gcp
         self.gcs_client = None
         self.bucket = None
+        self._startup_complete = False
         
         if self.use_gcs:
             try:
@@ -31,12 +38,16 @@ class GCSStorage:
                 self.use_gcs = False
     
     def get_local_chroma_path(self, client_id: str) -> str:
-        """Get local ChromaDB path for client (always local filesystem)."""
+        """Get local ChromaDB path for client."""
         return f"data/clients/{client_id}/chroma_db"
     
-    def get_gcs_chroma_prefix(self, client_id: str) -> str:
-        """Get GCS prefix for ChromaDB storage."""
-        return f"data/clients/{client_id}/chroma_db"
+    def get_local_zip_path(self, client_id: str) -> str:
+        """Get local zip file path for client."""
+        return f"data/clients/{client_id}/chroma_db.zip"
+    
+    def get_gcs_zip_path(self, client_id: str) -> str:
+        """Get GCS zip file path for client."""
+        return f"data/clients/{client_id}/chroma_db.zip"
     
     def ensure_client_dir(self, client_id: str) -> bool:
         """Ensure local client directory exists."""
@@ -49,107 +60,244 @@ class GCSStorage:
             print(f"Error creating client dir: {e}")
             return False
     
+    def _zip_directory(self, source_dir: str, zip_path: str) -> bool:
+        """Zip a directory into a single archive."""
+        try:
+            if not os.path.exists(source_dir):
+                print(f"[ZIP] Source directory doesn't exist: {source_dir}")
+                return False
+            
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                for root, dirs, files in os.walk(source_dir):
+                    for file in files:
+                        file_path = os.path.join(root, file)
+                        arcname = os.path.relpath(file_path, source_dir)
+                        zipf.write(file_path, arcname)
+            
+            size_mb = os.path.getsize(zip_path) / (1024 * 1024)
+            print(f"✅ [ZIP] Created archive: {zip_path} ({size_mb:.2f} MB)")
+            return True
+        except Exception as e:
+            print(f"⚠️ [ZIP] Failed to create archive: {e}")
+            return False
+    
+    def _unzip_directory(self, zip_path: str, target_dir: str) -> bool:
+        """Unzip an archive to a directory."""
+        try:
+            if not os.path.exists(zip_path):
+                print(f"[UNZIP] Zip file doesn't exist: {zip_path}")
+                return False
+            
+            if os.path.exists(target_dir):
+                shutil.rmtree(target_dir)
+            os.makedirs(target_dir, exist_ok=True)
+            
+            with zipfile.ZipFile(zip_path, 'r') as zipf:
+                zipf.extractall(target_dir)
+            
+            print(f"✅ [UNZIP] Extracted to: {target_dir}")
+            return True
+        except Exception as e:
+            print(f"⚠️ [UNZIP] Failed to extract: {e}")
+            return False
+    
+    def _upload_zip_to_gcs_with_retry(self, local_zip: str, gcs_path: str, max_retries: int = 3) -> bool:
+        """Upload zip file to GCS with retry logic."""
+        for attempt in range(max_retries):
+            try:
+                from google.cloud import storage
+                
+                client = storage.Client()
+                bucket = client.bucket(self.bucket_name)
+                blob = bucket.blob(gcs_path)
+                
+                blob.upload_from_filename(local_zip)
+                print(f"✅ [GCS] Uploaded {gcs_path} to gs://{self.bucket_name}")
+                return True
+            except Exception as e:
+                print(f"⚠️ [GCS] Upload attempt {attempt + 1}/{max_retries} failed: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(2 ** attempt)
+        
+        print(f"❌ [GCS] Upload failed after {max_retries} attempts")
+        return False
+    
+    def _download_zip_from_gcs_with_retry(self, gcs_path: str, local_zip: str, max_retries: int = 3) -> bool:
+        """Download zip file from GCS with retry logic."""
+        for attempt in range(max_retries):
+            try:
+                from google.cloud import storage
+                
+                client = storage.Client()
+                bucket = client.bucket(self.bucket_name)
+                blob = bucket.blob(gcs_path)
+                
+                if not blob.exists():
+                    print(f"[GCS] No zip found at gs://{self.bucket_name}/{gcs_path}")
+                    return False
+                
+                os.makedirs(os.path.dirname(local_zip), exist_ok=True)
+                blob.download_to_filename(local_zip)
+                print(f"✅ [GCS] Downloaded {gcs_path} from gs://{self.bucket_name}")
+                return True
+            except Exception as e:
+                print(f"⚠️ [GCS] Download attempt {attempt + 1}/{max_retries} failed: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(2 ** attempt)
+        
+        print(f"❌ [GCS] Download failed after {max_retries} attempts")
+        return False
+    
+    def sync_to_gcs_async(self, client_id: str) -> None:
+        """
+        Zip and upload to GCS in background thread (non-blocking).
+        Training finishes immediately, upload continues in background.
+        Keeps local zip on failure for retry.
+        """
+        def _async_upload():
+            local_path = self.get_local_chroma_path(client_id)
+            local_zip = self.get_local_zip_path(client_id)
+            gcs_path = self.get_gcs_zip_path(client_id)
+            
+            try:
+                print(f"[GCS-ASYNC] Starting background upload for {client_id}...")
+                
+                if not self._zip_directory(local_path, local_zip):
+                    print(f"❌ [GCS-ASYNC] Failed to create zip for {client_id}")
+                    return
+                
+                if self._upload_zip_to_gcs_with_retry(local_zip, gcs_path):
+                    if os.path.exists(local_zip):
+                        os.remove(local_zip)
+                    print(f"✅ [GCS-ASYNC] Background upload complete for {client_id}")
+                else:
+                    print(f"⚠️ [GCS-ASYNC] Upload failed for {client_id}, keeping local zip for retry")
+                    
+            except Exception as e:
+                print(f"⚠️ [GCS-ASYNC] Error in background upload: {e}")
+        
+        if not self.use_gcs:
+            print("[GCS] Not in GCP environment, skipping GCS sync")
+            return
+        
+        thread = threading.Thread(target=_async_upload, daemon=True)
+        thread.start()
+        print(f"[GCS] Background upload started for {client_id} (training continues)")
+    
     def sync_to_gcs(self, client_id: str) -> bool:
-        """Sync local ChromaDB to GCS after training."""
+        """
+        Zip and upload to GCS (blocking version for explicit sync).
+        Used when you need to ensure upload completes.
+        """
         if not self.use_gcs:
             print("[GCS] Not in GCP environment, skipping GCS sync")
             return True
         
         try:
-            from google.cloud import storage
-            
             local_path = self.get_local_chroma_path(client_id)
-            gcs_prefix = self.get_gcs_chroma_prefix(client_id)
+            local_zip = self.get_local_zip_path(client_id)
+            gcs_path = self.get_gcs_zip_path(client_id)
             
-            if not os.path.exists(local_path):
-                print(f"[GCS] Local path {local_path} doesn't exist, nothing to sync")
+            if not self._zip_directory(local_path, local_zip):
                 return False
             
-            client = storage.Client()
-            bucket = client.bucket(self.bucket_name)
+            if not self._upload_zip_to_gcs_with_retry(local_zip, gcs_path):
+                print(f"⚠️ [GCS] Upload failed, keeping local zip for retry")
+                return False
             
-            file_count = 0
-            for root, dirs, files in os.walk(local_path):
-                for file in files:
-                    local_file = os.path.join(root, file)
-                    relative_path = os.path.relpath(local_file, local_path)
-                    gcs_path = f"{gcs_prefix}/{relative_path}"
-                    
-                    blob = bucket.blob(gcs_path)
-                    blob.upload_from_filename(local_file)
-                    file_count += 1
-            
-            print(f"✅ [GCS] Synced {file_count} files to gs://{self.bucket_name}/{gcs_prefix}")
+            if os.path.exists(local_zip):
+                os.remove(local_zip)
             return True
-            
         except Exception as e:
-            print(f"⚠️ [GCS] Sync to GCS failed: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"⚠️ [GCS] Sync failed: {e}")
             return False
     
     def download_from_gcs(self, client_id: str) -> bool:
-        """Download ChromaDB from GCS to local (for loading on startup)."""
+        """
+        Download zip from GCS and extract to local (for runtime startup).
+        Returns True if vector store is now available locally.
+        """
         if not self.use_gcs:
             return True
         
         try:
-            from google.cloud import storage
-            
             local_path = self.get_local_chroma_path(client_id)
-            gcs_prefix = self.get_gcs_chroma_prefix(client_id)
+            local_zip = self.get_local_zip_path(client_id)
+            gcs_path = self.get_gcs_zip_path(client_id)
             
-            os.makedirs(local_path, exist_ok=True)
+            if os.path.exists(local_path) and os.listdir(local_path):
+                print(f"[GCS] Local vector store exists for {client_id}, skipping download")
+                return True
             
-            client = storage.Client()
-            bucket = client.bucket(self.bucket_name)
-            
-            blobs = list(bucket.list_blobs(prefix=gcs_prefix))
-            
-            if not blobs:
-                print(f"[GCS] No data found in gs://{self.bucket_name}/{gcs_prefix}")
+            if not self._download_zip_from_gcs_with_retry(gcs_path, local_zip):
                 return False
             
-            file_count = 0
-            for blob in blobs:
-                if blob.name.endswith('/'):
-                    continue
-                    
-                relative_path = blob.name[len(gcs_prefix):].lstrip('/')
-                local_file = os.path.join(local_path, relative_path)
-                
-                os.makedirs(os.path.dirname(local_file), exist_ok=True)
-                blob.download_to_filename(local_file)
-                file_count += 1
+            if not self._unzip_directory(local_zip, local_path):
+                return False
             
-            print(f"✅ [GCS] Downloaded {file_count} files from gs://{self.bucket_name}/{gcs_prefix}")
+            if os.path.exists(local_zip):
+                os.remove(local_zip)
+            print(f"✅ [GCS] Vector store restored for {client_id}")
             return True
-            
         except Exception as e:
-            print(f"⚠️ [GCS] Download from GCS failed: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"⚠️ [GCS] Download failed: {e}")
             return False
     
     def has_data_in_gcs(self, client_id: str) -> bool:
-        """Check if client has data in GCS."""
+        """Check if client has zip data in GCS."""
         if not self.use_gcs:
             return False
         
         try:
             from google.cloud import storage
             
-            gcs_prefix = self.get_gcs_chroma_prefix(client_id)
+            gcs_path = self.get_gcs_zip_path(client_id)
             
             client = storage.Client()
             bucket = client.bucket(self.bucket_name)
+            blob = bucket.blob(gcs_path)
             
-            blobs = list(bucket.list_blobs(prefix=gcs_prefix, max_results=1))
-            return len(blobs) > 0
-            
+            return blob.exists()
         except Exception as e:
             print(f"[GCS] Error checking GCS data: {e}")
             return False
+    
+    def has_local_vector_store(self, client_id: str) -> bool:
+        """Check if client has local vector store."""
+        local_path = self.get_local_chroma_path(client_id)
+        return os.path.exists(local_path) and bool(os.listdir(local_path))
+    
+    def restore_all_clients(self, client_ids: list) -> Dict[str, bool]:
+        """
+        Restore vector stores for all clients on startup.
+        Downloads from GCS only - runtime never accesses GCS.
+        Returns dict of {client_id: success}.
+        """
+        results = {}
+        failed = []
+        
+        for client_id in client_ids:
+            if self.has_local_vector_store(client_id):
+                results[client_id] = True
+                print(f"  ✓ {client_id}: Local vector store exists")
+            elif self.use_gcs:
+                success = self.download_from_gcs(client_id)
+                results[client_id] = success
+                if success:
+                    print(f"  ✓ {client_id}: Restored from GCS")
+                else:
+                    failed.append(client_id)
+                    print(f"  ⚠️ {client_id}: No data in GCS (needs training)")
+            else:
+                results[client_id] = False
+                failed.append(client_id)
+        
+        self._startup_complete = True
+        
+        if failed:
+            print(f"\n⚠️ {len(failed)} clients need training: {', '.join(failed)}")
+        
+        return results
     
     def is_production(self) -> bool:
         """Check if running in production (GCP)."""

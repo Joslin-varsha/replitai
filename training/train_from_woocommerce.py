@@ -6,6 +6,10 @@ ARCHITECTURE: DIRECT API
 - Uses stored credentials: site_url + consumer_key + consumer_secret
 - No circular dependencies, no backend API calls needed
 
+Storage Architecture:
+    - 1 embedding per product (no chunking)
+    - Persist locally → Zip → Upload to GCS (async, non-blocking)
+
 Usage:
     python training/train_from_woocommerce.py woo_store_1
 """
@@ -14,14 +18,11 @@ import sys
 import os
 import requests
 
-# Add parent directory to path to import modules from root
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import Chroma
-from client_config import ClientConfig
 from client_manager import ClientManager
 from dotenv import load_dotenv
 
@@ -34,7 +35,6 @@ def fetch_products_from_woocommerce(client_id: str):
     Handles pagination to fetch ALL products (not just first page).
     """
     try:
-        # Get client and credentials from manager
         manager = ClientManager()
         client = manager.get_client(client_id)
         
@@ -54,10 +54,9 @@ def fetch_products_from_woocommerce(client_id: str):
         site_url = site_url.rstrip("/")
         print(f"  → Connecting to WooCommerce site: {site_url}")
         
-        # Fetch products from WooCommerce REST API with pagination
         all_products = []
         page = 1
-        per_page = 100  # Max allowed by WooCommerce
+        per_page = 100
         
         while True:
             url = f"{site_url}/wp-json/wc/v3/products?page={page}&per_page={per_page}"
@@ -72,7 +71,6 @@ def fetch_products_from_woocommerce(client_id: str):
                 products = response.json()
                 
                 if not products:
-                    # No more products on this page
                     break
                 
                 all_products.extend(products)
@@ -94,16 +92,15 @@ def fetch_products_from_woocommerce(client_id: str):
 
 
 def products_to_documents(products: list):
-    """Convert products to documents with metadata for embedding.
-    
-    Intelligently extracts product info from WooCommerce API format.
+    """
+    Convert products to documents with metadata for embedding.
+    Creates 1 document per product (no chunking).
     """
     from langchain_core.documents import Document
     
     documents = []
     
     for product in products:
-        # Intelligently extract product name
         product_name = (product.get('name') or 
                        product.get('title') or 
                        product.get('product_name') or 
@@ -112,7 +109,6 @@ def products_to_documents(products: list):
         product_id = str(product.get('id', ''))
         product_sku = product.get('sku') or ''
         
-        # WooCommerce uses 'price' field directly
         product_price = (product.get('price') or 
                         product.get('regular_price') or 
                         product.get('sale_price') or '0')
@@ -123,7 +119,6 @@ def products_to_documents(products: list):
             text += f"SKU: {product_sku}\n"
         text += f"Price: ${product_price}\n"
         
-        # Try different description field names
         description = (product.get('description') or 
                       product.get('short_description') or '')
         if description:
@@ -133,7 +128,6 @@ def products_to_documents(products: list):
                                      .replace("<br/>", " "))
             text += f"Description: {description[:500]}\n"
         
-        # WooCommerce stores categories as objects
         if product.get('categories'):
             cats = product.get('categories')
             if isinstance(cats, list) and len(cats) > 0:
@@ -143,11 +137,9 @@ def products_to_documents(products: list):
         if product.get('tags'):
             text += f"Tags: {product.get('tags')}\n"
         
-        # WooCommerce uses 'stock_quantity'
         if product.get('stock_quantity') is not None:
             text += f"Stock: {product.get('stock_quantity')} units\n"
         
-        # Add variants (for variable products)
         variants = product.get('variations', []) or product.get('variants', [])
         if variants:
             text += f"Available Variants:\n"
@@ -165,9 +157,6 @@ def products_to_documents(products: list):
                     text += f" (Stock: {stock})"
                 text += "\n"
         
-        text += "\n---\n"
-        
-        # Create metadata with only non-empty fields
         metadata = {
             "product": product_name,
             "product_id": product_id,
@@ -183,11 +172,9 @@ def products_to_documents(products: list):
                 cat_names = [c.get('name') for c in cats if isinstance(c, dict)]
                 metadata["category"] = ', '.join(cat_names)
         
-        # Add product URL (WooCommerce permalink)
         if product.get('permalink'):
             metadata["url"] = product.get('permalink')
         
-        # Add image URL (first image if available)
         if product.get('image') and isinstance(product.get('image'), dict):
             image_src = product.get('image').get('src')
             if image_src:
@@ -208,22 +195,16 @@ def products_to_documents(products: list):
 def train_from_woocommerce(client_id: str, api_url: str = None):
     """
     Train AI chatbot from WooCommerce products.
-    Fetches directly from WooCommerce API (no circular dependency).
-    
-    Args:
-        client_id: Client identifier
-        api_url: Ignored (kept for backwards compatibility)
+    Uses 1 embedding per product (no chunking) for faster training.
     """
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from WooCommerce")
     print(f"{'='*70}\n")
     
-    # Step 1: Verify client exists
-    print(f"[1/5] Verifying client exists...")
+    print(f"[1/4] Verifying client exists...")
     print(f"  ✓ Client '{client_id}' verified")
     
-    # Step 2: Fetch products directly from WooCommerce
-    print(f"\n[2/5] Fetching WooCommerce products...")
+    print(f"\n[2/4] Fetching WooCommerce products...")
     products = fetch_products_from_woocommerce(client_id)
     
     if not products:
@@ -232,25 +213,12 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
     
     print(f"  ✓ Found {len(products)} products")
     
-    # Step 3: Convert to documents with metadata
-    print(f"\n[3/5] Converting products to documents...")
+    print(f"\n[3/4] Converting products to documents (1 per product, no chunking)...")
     documents = products_to_documents(products)
-    print(f"  ✓ Created {len(documents)} documents with metadata")
+    print(f"  ✓ Created {len(documents)} documents")
     
-    # Step 4: Split into chunks while preserving metadata
-    print(f"\n[4/5] Splitting into chunks...")
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=2000,
-        chunk_overlap=100,
-        length_function=len
-    )
-    split_docs = text_splitter.split_documents(documents)
-    print(f"  ✓ Created {len(split_docs)} chunks (optimized for speed)")
+    print(f"\n[4/4] Creating embeddings and training vector store...")
     
-    # Step 5: Create embeddings and train vector store
-    print(f"\n[5/5] Creating embeddings and training vector store...")
-    
-    # Determine embedding model
     embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
     
     try:
@@ -264,30 +232,32 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
                 api_key=os.getenv("OPENAI_API_KEY")
             )
         
-        # Create vector store with documents (preserves metadata)
         vector_store_path = f"data/clients/{client_id}/chroma_db"
+        
+        import shutil
+        if os.path.exists(vector_store_path):
+            shutil.rmtree(vector_store_path)
+        os.makedirs(vector_store_path, exist_ok=True)
+        
         vector_store = Chroma.from_documents(
-            documents=split_docs,
+            documents=documents,
             embedding=embeddings,
             persist_directory=vector_store_path,
             collection_name="products"
         )
         
-        # Persist locally
         vector_store.persist()
         
         print(f"  ✓ Training complete!")
         print(f"  ✓ Vector store saved to: {vector_store_path}")
+        print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
         
-        # Sync to GCS if running in production (GCP)
         try:
             from gcs_storage import gcs_storage
             if gcs_storage.use_gcs:
-                print(f"\n[6/6] Syncing to Google Cloud Storage...")
-                if gcs_storage.sync_to_gcs(client_id):
-                    print(f"  ✓ Synced to GCS for persistence!")
-                else:
-                    print(f"  ⚠️ GCS sync failed, data may not persist after restart")
+                print(f"\n[ASYNC] Starting background GCS upload...")
+                gcs_storage.sync_to_gcs_async(client_id)
+                print(f"  ✓ Training finished! GCS upload continues in background.")
         except Exception as e:
             print(f"  ⚠️ GCS sync skipped: {e}")
         
@@ -295,6 +265,8 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
         
     except Exception as e:
         print(f"  ❌ Error training vector store: {e}")
+        import traceback
+        traceback.print_exc()
         return False
 
 
@@ -306,10 +278,8 @@ if __name__ == "__main__":
         sys.exit(1)
     
     client_id = sys.argv[1]
-    # Default to localhost:5000 if not provided
     api_url = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else "http://localhost:5000"
     
-    # Load client manager to verify client exists
     client_manager = ClientManager()
     client = client_manager.get_client(client_id)
     

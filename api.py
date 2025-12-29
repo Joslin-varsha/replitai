@@ -27,6 +27,30 @@ chat_controller = ChatController()
 client_manager = ClientManager()
 
 
+@app.on_event("startup")
+async def startup_event():
+    """
+    Restore vector stores from GCS on startup.
+    In GCP (Cloud Run): Download zip files from GCS and extract locally.
+    This ensures runtime queries NEVER access GCS directly.
+    """
+    if gcs_storage.use_gcs:
+        print("\n" + "="*70)
+        print("STARTUP: Restoring vector stores from GCS...")
+        print("="*70)
+        
+        client_ids = list(client_manager.clients.keys())
+        print(f"Found {len(client_ids)} registered clients")
+        
+        results = gcs_storage.restore_all_clients(client_ids)
+        
+        restored = sum(1 for v in results.values() if v)
+        print(f"\nRestored {restored}/{len(client_ids)} vector stores from GCS")
+        print("="*70 + "\n")
+    else:
+        print("[STARTUP] Not in GCP environment, using local vector stores")
+
+
 class ChatRequest(BaseModel):
     """SaaS Chat Request - Requires both client_id and user_id for data isolation."""
     client_id: str = Field(..., description="Your store/business ID (e.g., 'myshop')", min_length=1)
@@ -1051,15 +1075,11 @@ def _train_company_info_background(client_id: str, company_info: str):
         
         print(f"  ✓ Vectors stored in: {chroma_path}")
         
-        # Step 4: Sync to GCS (if in GCP)
-        is_gcp = os.getenv("K_CONFIGURATION") is not None
-        if is_gcp:
-            print(f"[4/4] Syncing to Google Cloud Storage...")
-            try:
-                gcs_storage.sync_to_gcs(client_id)
-                print(f"  ✓ Synced to GCS for persistence!")
-            except Exception as e:
-                print(f"  ⚠️ GCS sync warning: {e}")
+        # Step 4: Sync to GCS (async, non-blocking)
+        if gcs_storage.use_gcs:
+            print(f"[4/4] Starting background GCS upload...")
+            gcs_storage.sync_to_gcs_async(client_id)
+            print(f"  ✓ Training complete! GCS upload continues in background.")
         else:
             print(f"[4/4] Local environment - skipping GCS sync")
         
@@ -1195,15 +1215,13 @@ def _train_from_portal_products(client_id: str, products: list):
         
         log_msg(f"  ✓ Vectors stored in: {db_path}")
         
-        # Sync to GCS if running in production (GCP)
+        # Sync to GCS (async, non-blocking)
         try:
             from gcs_storage import gcs_storage
             if gcs_storage and gcs_storage.use_gcs:
-                log_msg(f"\n[5/5] Syncing to Google Cloud Storage...")
-                if gcs_storage.sync_to_gcs(client_id):
-                    log_msg(f"  ✓ Synced to GCS for persistence!")
-                else:
-                    log_msg(f"  ⚠️ GCS sync failed, data may not persist after restart")
+                log_msg(f"\n[5/5] Starting background GCS upload...")
+                gcs_storage.sync_to_gcs_async(client_id)
+                log_msg(f"  ✓ Training complete! GCS upload continues in background.")
         except Exception as e:
             log_msg(f"  ⚠️ GCS sync skipped: {e}")
         
