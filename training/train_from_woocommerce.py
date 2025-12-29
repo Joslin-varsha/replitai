@@ -240,12 +240,12 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
     # Step 4: Split into chunks while preserving metadata
     print(f"\n[4/5] Splitting into chunks...")
     text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000,
-        chunk_overlap=200,
+        chunk_size=2000,
+        chunk_overlap=100,
         length_function=len
     )
     split_docs = text_splitter.split_documents(documents)
-    print(f"  ✓ Created {len(split_docs)} chunks")
+    print(f"  ✓ Created {len(split_docs)} chunks (optimized for speed)")
     
     # Step 5: Create embeddings and train vector store
     print(f"\n[5/5] Creating embeddings and training vector store...")
