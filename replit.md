@@ -37,6 +37,7 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 
 ## Key Features
 
+- Fast embeddings: `text-embedding-3-small` model (~5x faster than default)
 - 1 embedding per product (no chunking) - faster training
 - Async GCS uploads (non-blocking training)
 - Dual-strategy product search (exact + fuzzy matching)
@@ -82,6 +83,7 @@ GCS_BUCKET              # Cloud storage bucket
 
 ## Recent Changes (Dec 2024)
 
+- Switched to `text-embedding-3-small` for ~5x faster training
 - Refactored to zip-based GCS storage (no individual file uploads)
 - Removed document chunking (1 embedding per product)
 - Added async GCS upload (non-blocking training)

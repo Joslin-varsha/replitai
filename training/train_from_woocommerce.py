@@ -229,6 +229,7 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
             )
         else:
             embeddings = OpenAIEmbeddings(
+                model="text-embedding-3-small",
                 api_key=os.getenv("OPENAI_API_KEY")
             )
         

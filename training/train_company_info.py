@@ -102,7 +102,7 @@ def train_company_info(client_id: str, txt_file: str = None):
     if ai_model == "gemini":
         embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
     else:
-        embeddings = OpenAIEmbeddings()
+        embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
     
     # Store in ChromaDB with company info metadata
     chroma_path = f"./data/clients/{client_id}/chroma_db"

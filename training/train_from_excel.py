@@ -93,7 +93,7 @@ def train_from_excel(client_id: str, excel_path: str = None):
         if not api_key:
             print("  ❌ OPENAI_API_KEY not found")
             return
-        embeddings = OpenAIEmbeddings(api_key=api_key)
+        embeddings = OpenAIEmbeddings(model="text-embedding-3-small", api_key=api_key)
         print(f"  ✓ Using OpenAI embeddings")
     else:
         embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
