@@ -1093,11 +1093,25 @@ def _train_company_info_background(client_id: str, company_info: str):
 
 
 def _train_from_portal_products(client_id: str, products: list):
-    """Train products received from portal API in background."""
+    """Train products received from portal API in background.
+    
+    Optimized for speed:
+    - 1 embedding per product (no chunking)
+    - text-embedding-3-small model (~5x faster)
+    - Timing logs for debugging
+    """
+    import time
+    import shutil
+    total_start = time.time()
+    
     try:
         # Create log file for training
         log_file = f"data/clients/{client_id}/training_log.txt"
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
+        
+        # Clear old log
+        with open(log_file, "w", encoding="utf-8") as f:
+            f.write("")
         
         # Helper function to log to both console and file
         def log_msg(msg):
@@ -1110,17 +1124,16 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"{'='*60}\n")
         
         # Import training utilities
-        from langchain_text_splitters import RecursiveCharacterTextSplitter
         from langchain_openai import OpenAIEmbeddings
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
         from langchain_community.vectorstores import Chroma
         from langchain_core.documents import Document
-        from client_config import ClientConfig
         import json
         
-        log_msg(f"[1/4] Processing {len(products)} products from portal...")
+        log_msg(f"[1/4] Processing {len(products)} products (1 embedding per product, no chunking)...")
+        step_start = time.time()
         
-        # Convert products to documents
+        # Convert products to documents - NO CHUNKING for speed
         documents = []
         for product in products:
             # Extract product fields
@@ -1138,7 +1151,7 @@ def _train_from_portal_products(client_id: str, products: list):
             text += f"Price: ${price}\n"
             
             if description:
-                text += f"Description: {description}\n"
+                text += f"Description: {description[:500]}\n"
             if image:
                 text += f"Image: {image}\n"
             
@@ -1150,14 +1163,13 @@ def _train_from_portal_products(client_id: str, products: list):
             
             # Create metadata matching retrieval logic expectations
             metadata_dict = {
-                "product": product_name,       # Retrieval looks for "product", not "name"
+                "product": product_name,
                 "product_id": product_id,
-                "price": str(price),           # Store price for retrieval
+                "price": str(price),
                 "catalogid": catalogid,
                 "source": "portal_api"
             }
             
-            # Add optional fields
             if image:
                 metadata_dict["image"] = image
             
@@ -1167,68 +1179,70 @@ def _train_from_portal_products(client_id: str, products: list):
             )
             documents.append(doc)
         
-        log_msg(f"  ✓ Created {len(documents)} documents from products")
-        
-        # Split into chunks
-        log_msg(f"[2/4] Splitting into chunks...")
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1000,
-            chunk_overlap=200
-        )
-        chunks = splitter.split_documents(documents)
-        log_msg(f"  ✓ Created {len(chunks)} chunks")
+        doc_time = time.time() - step_start
+        log_msg(f"  ✓ Created {len(documents)} documents ({doc_time:.2f}s)")
         
         # Create embeddings
-        log_msg(f"[3/4] Creating embeddings...")
+        log_msg(f"[2/4] Initializing embeddings...")
+        step_start = time.time()
         
         # Get AI model from client registry
         client = client_manager.get_client(client_id)
         ai_model = client.get("ai_model", "openai") if client else "openai"
-        
-        log_msg(f"  ✓ Using AI model: {ai_model}")
         
         if ai_model == "gemini":
             embeddings = GoogleGenerativeAIEmbeddings(
                 model="models/embedding-001",
                 google_api_key=os.getenv("GEMINI_API_KEY")
             )
+            log_msg(f"  → Using Gemini embeddings")
         else:
             embeddings = OpenAIEmbeddings(
                 model="text-embedding-3-small",
                 api_key=os.getenv("OPENAI_API_KEY")
             )
+            log_msg(f"  → Using OpenAI text-embedding-3-small (fast model)")
+        
+        init_time = time.time() - step_start
+        log_msg(f"  ✓ Embeddings initialized ({init_time:.2f}s)")
         
         # Create vector database
-        log_msg(f"[4/4] Creating vector database...")
+        log_msg(f"[3/4] Creating vector database...")
         db_path = f"data/clients/{client_id}/chroma_db"
         
-        # Ensure directory exists
+        # Clear old database to avoid tenant errors
+        if os.path.exists(db_path):
+            shutil.rmtree(db_path)
+            log_msg(f"  → Cleared old database")
         os.makedirs(db_path, exist_ok=True)
-        log_msg(f"  ✓ Directory created: {db_path}")
         
+        step_start = time.time()
         vectorstore = Chroma.from_documents(
-            documents=chunks,
+            documents=documents,
             embedding=embeddings,
             persist_directory=db_path,
             collection_name="products"
         )
+        embed_time = time.time() - step_start
+        log_msg(f"  ✓ Embeddings created ({embed_time:.2f}s) - {embed_time/len(documents):.2f}s per product")
         
-        log_msg(f"  ✓ Vectors stored in: {db_path}")
+        step_start = time.time()
+        vectorstore.persist()
+        persist_time = time.time() - step_start
+        log_msg(f"  ✓ Vector store persisted ({persist_time:.2f}s)")
         
         # Sync to GCS (async, non-blocking)
+        log_msg(f"[4/4] Finalizing...")
         try:
             from gcs_storage import gcs_storage
             if gcs_storage and gcs_storage.use_gcs:
-                log_msg(f"\n[5/5] Starting background GCS upload...")
+                log_msg(f"  → Starting background GCS upload...")
                 gcs_storage.sync_to_gcs_async(client_id)
-                log_msg(f"  ✓ Training complete! GCS upload continues in background.")
         except Exception as e:
             log_msg(f"  ⚠️ GCS sync skipped: {e}")
         
         # Save metadata
         metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"
-        os.makedirs(os.path.dirname(metadata_path), exist_ok=True)
-        
         metadata = {
             "products_trained": len(products),
             "product_ids": [str(p.get('product_id')) for p in products],
@@ -1239,11 +1253,17 @@ def _train_from_portal_products(client_id: str, products: list):
         with open(metadata_path, "w") as f:
             json.dump(metadata, f, indent=2)
         
-        log_msg(f"  ✓ Metadata saved: {metadata_path}")
+        total_time = time.time() - total_start
         
-        log_msg(f"\n✅ Training Complete!")
-        log_msg(f"   Products: {len(products)}")
-        log_msg(f"   Chunks: {len(chunks)}")
+        log_msg(f"\n{'='*60}")
+        log_msg(f"✅ Training Complete!")
+        log_msg(f"{'='*60}")
+        log_msg(f"  📊 Timing Summary:")
+        log_msg(f"     - Create documents:  {doc_time:.2f}s")
+        log_msg(f"     - Init embeddings:   {init_time:.2f}s")
+        log_msg(f"     - Generate vectors:  {embed_time:.2f}s ({len(documents)} products)")
+        log_msg(f"     - Persist to disk:   {persist_time:.2f}s")
+        log_msg(f"     - TOTAL:             {total_time:.2f}s")
         log_msg(f"{'='*60}\n")
     
     except Exception as e:
