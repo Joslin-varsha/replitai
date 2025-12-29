@@ -1,0 +1,36 @@
+# Exclude data folder from Docker image
+data/
+data/clients/
+data/clients.json
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+.pythonlibs/
+
+# Replit specific
+.cache/
+.upm/
+.config/
+
+# IDE
+.idea/
+.vscode/
+
+# Git
+.git/
+.gitignore
+
+# Logs
+*.log
+/tmp/
+
+# Test files
+test_*.py
+*_test.py
