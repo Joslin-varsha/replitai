@@ -173,6 +173,9 @@ def train_from_meta(client_id: str, api_url: str):
     Train AI chatbot from Meta products via backend API.
     Uses 1 embedding per product (no chunking) for faster training.
     """
+    import time
+    total_start = time.time()
+    
     print(f"\n{'='*70}")
     print(f"Training AI for {client_id} from Meta Products")
     print(f"Backend API: {api_url}")
@@ -182,33 +185,42 @@ def train_from_meta(client_id: str, api_url: str):
     print(f"  ✓ Client '{client_id}' verified")
     
     print(f"\n[2/4] Fetching Meta products from API...")
+    step_start = time.time()
     products = fetch_products_from_api(client_id, api_url)
+    fetch_time = time.time() - step_start
     
     if not products:
         print(f"  ❌ No products received from API")
         return False
     
-    print(f"  ✓ Found {len(products)} products")
+    print(f"  ✓ Found {len(products)} products ({fetch_time:.2f}s)")
     
     print(f"\n[3/4] Converting products to documents (1 per product, no chunking)...")
+    step_start = time.time()
     documents = products_to_documents(products)
-    print(f"  ✓ Created {len(documents)} documents")
+    doc_time = time.time() - step_start
+    print(f"  ✓ Created {len(documents)} documents ({doc_time:.2f}s)")
     
     print(f"\n[4/4] Creating embeddings and training vector store...")
     
     embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
     
     try:
+        step_start = time.time()
         if embedding_model == "gemini":
             embeddings = GoogleGenerativeAIEmbeddings(
                 model="models/embedding-001",
                 google_api_key=os.getenv("GEMINI_API_KEY")
             )
+            print(f"  → Using Gemini embeddings")
         else:
             embeddings = OpenAIEmbeddings(
                 model="text-embedding-3-small",
                 api_key=os.getenv("OPENAI_API_KEY")
             )
+            print(f"  → Using OpenAI text-embedding-3-small (fast model)")
+        init_time = time.time() - step_start
+        print(f"  ✓ Embeddings initialized ({init_time:.2f}s)")
         
         vector_store_path = f"data/clients/{client_id}/chroma_db"
         
@@ -217,18 +229,33 @@ def train_from_meta(client_id: str, api_url: str):
             shutil.rmtree(vector_store_path)
         os.makedirs(vector_store_path, exist_ok=True)
         
+        step_start = time.time()
         vector_store = Chroma.from_documents(
             documents=documents,
             embedding=embeddings,
             persist_directory=vector_store_path,
             collection_name="products"
         )
+        embed_time = time.time() - step_start
+        print(f"  ✓ Embeddings created ({embed_time:.2f}s) - {embed_time/len(documents):.2f}s per product")
         
+        step_start = time.time()
         vector_store.persist()
+        persist_time = time.time() - step_start
+        print(f"  ✓ Vector store persisted ({persist_time:.2f}s)")
         
-        print(f"  ✓ Training complete!")
-        print(f"  ✓ Vector store saved to: {vector_store_path}")
-        print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
+        total_time = time.time() - total_start
+        print(f"\n{'='*70}")
+        print(f"✅ Training Complete!")
+        print(f"{'='*70}")
+        print(f"  📊 Timing Summary:")
+        print(f"     - Fetch products:    {fetch_time:.2f}s")
+        print(f"     - Create documents:  {doc_time:.2f}s")
+        print(f"     - Init embeddings:   {init_time:.2f}s")
+        print(f"     - Generate vectors:  {embed_time:.2f}s ({len(documents)} products)")
+        print(f"     - Persist to disk:   {persist_time:.2f}s")
+        print(f"     - TOTAL:             {total_time:.2f}s")
+        print(f"{'='*70}")
         
         try:
             from gcs_storage import gcs_storage
