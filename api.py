@@ -1210,26 +1210,41 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"[3/4] Creating vector database...")
         db_path = f"data/clients/{client_id}/chroma_db"
         
-        # Clear old database to avoid tenant errors
+        # Clear old database completely to avoid tenant errors
         if os.path.exists(db_path):
             shutil.rmtree(db_path)
             log_msg(f"  → Cleared old database")
         os.makedirs(db_path, exist_ok=True)
         
         step_start = time.time()
+        
+        # Use PersistentClient with allow_reset to avoid tenant errors
+        import chromadb
+        from chromadb.config import Settings
+        
+        chroma_client = chromadb.PersistentClient(
+            path=db_path,
+            settings=Settings(
+                allow_reset=True,
+                anonymized_telemetry=False
+            )
+        )
+        
+        # Reset to ensure clean state
+        chroma_client.reset()
+        log_msg(f"  → Database reset complete")
+        
         vectorstore = Chroma.from_documents(
             documents=documents,
             embedding=embeddings,
-            persist_directory=db_path,
+            client=chroma_client,
             collection_name="products"
         )
         embed_time = time.time() - step_start
         log_msg(f"  ✓ Embeddings created ({embed_time:.2f}s) - {embed_time/len(documents):.2f}s per product")
         
-        step_start = time.time()
-        vectorstore.persist()
-        persist_time = time.time() - step_start
-        log_msg(f"  ✓ Vector store persisted ({persist_time:.2f}s)")
+        persist_time = 0.0
+        log_msg(f"  ✓ Vector store persisted (using PersistentClient)")
         
         # Sync to GCS (async, non-blocking)
         log_msg(f"[4/4] Finalizing...")
