@@ -153,8 +153,20 @@ class GCSStorage:
         Zip and upload to GCS in background thread (non-blocking).
         Training finishes immediately, upload continues in background.
         Keeps local zip on failure for retry.
+        Logs completion status to client's training log file.
         """
+        def _log_to_file(client_id: str, msg: str):
+            """Append message to client's training log."""
+            try:
+                log_file = f"data/clients/{client_id}/training_log.txt"
+                with open(log_file, "a", encoding="utf-8") as f:
+                    f.write(msg + "\n")
+            except:
+                pass
+        
         def _async_upload():
+            import time
+            start_time = time.time()
             local_path = self.get_local_chroma_path(client_id)
             local_zip = self.get_local_zip_path(client_id)
             gcs_path = self.get_gcs_zip_path(client_id)
@@ -163,18 +175,28 @@ class GCSStorage:
                 print(f"[GCS-ASYNC] Starting background upload for {client_id}...")
                 
                 if not self._zip_directory(local_path, local_zip):
-                    print(f"❌ [GCS-ASYNC] Failed to create zip for {client_id}")
+                    msg = f"❌ [GCS-ASYNC] Failed to create zip for {client_id}"
+                    print(msg)
+                    _log_to_file(client_id, msg)
                     return
                 
                 if self._upload_zip_to_gcs_with_retry(local_zip, gcs_path):
                     if os.path.exists(local_zip):
                         os.remove(local_zip)
-                    print(f"✅ [GCS-ASYNC] Background upload complete for {client_id}")
+                    elapsed = time.time() - start_time
+                    msg = f"✅ [GCS-ASYNC] Background upload complete for {client_id} ({elapsed:.2f}s)"
+                    print(msg)
+                    _log_to_file(client_id, msg)
                 else:
-                    print(f"⚠️ [GCS-ASYNC] Upload failed for {client_id}, keeping local zip for retry")
+                    elapsed = time.time() - start_time
+                    msg = f"⚠️ [GCS-ASYNC] Upload failed for {client_id} after {elapsed:.2f}s, keeping local zip for retry"
+                    print(msg)
+                    _log_to_file(client_id, msg)
                     
             except Exception as e:
-                print(f"⚠️ [GCS-ASYNC] Error in background upload: {e}")
+                msg = f"⚠️ [GCS-ASYNC] Error in background upload: {e}"
+                print(msg)
+                _log_to_file(client_id, msg)
         
         if not self.use_gcs:
             print("[GCS] Not in GCP environment, skipping GCS sync")
