@@ -1,0 +1,17 @@
+{
+    "client_id": "test_meta_store_1",
+    "client_exists": true,
+    "chroma_db_exists": true,
+    "products_collection_exists": false,
+    "company_info_collection_exists": false,
+    "products_count": 0,
+    "company_info_count": 0,
+    "training_log": " in get_tenant\n    return self._sysdb.get_tenant(name=name)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/chromadb/db/mixins/sysdb.py\", line 140, in get_tenant\n    row = cur.execute(sql, params).fetchone()\n          ^^^^^^^^^^^^^^^^^^^^^^^^\nsqlite3.OperationalError: no such table: tenants\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"/app/api.py\", line 1220, in _train_from_portal_products\n    vectorstore = Chroma.from_documents(\n                  ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/langchain_community/vectorstores/chroma.py\", line 887, in from_documents\n    return cls.from_texts(\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/langchain_community/vectorstores/chroma.py\", line 817, in from_texts\n    chroma_collection = cls(\n                        ^^^^\n  File \"/usr/local/lib/python3.11/site-packages/langchain_core/_api/deprecation.py\", line 221, in warn_if_direct_instance\n    return wrapped(self, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/langchain_community/vectorstores/chroma.py\", line 122, in __init__\n    self._client = chromadb.Client(_client_settings)\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/chromadb/__init__.py\", line 334, in Client\n    return ClientCreator(tenant=tenant, database=database, settings=settings)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/chromadb/api/client.py\", line 80, in __init__\n    self._validate_tenant_database(tenant=self.tenant, database=self.database)\n  File \"/usr/local/lib/python3.11/site-packages/chromadb/api/client.py\", line 426, in _validate_tenant_database\n    raise ValueError(\nValueError: Could not connect to tenant default_tenant. Are you sure it exists?\n\n",
+    "errors": [],
+    "client_info": {
+        "name": "Test Meta Store",
+        "platform": "meta",
+        "ai_model": "openai"
+    },
+    "chroma_db_path": "data/clients/test_meta_store_1/chroma_db"
+}
