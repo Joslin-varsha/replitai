@@ -4,7 +4,7 @@ Multi-tenant system with complete data isolation
 Just send: client_id, user_id, message → Get response
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
@@ -13,7 +13,7 @@ import requests
 from dotenv import load_dotenv
 
 from chat_controller import ChatController
-from client_manager import ClientManager
+from client_manager import get_client_from_headers, validate_client_headers, ensure_client_directory
 from gcs_storage import gcs_storage
 
 # Add training scripts to path
@@ -24,40 +24,22 @@ load_dotenv()
 
 app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
 chat_controller = ChatController()
-client_manager = ClientManager()
 
 
 @app.on_event("startup")
 async def startup_event():
     """
-    Restore vector stores from GCS on startup.
-    In GCP (Cloud Run): Download zip files from GCS and extract locally.
-    This ensures runtime queries NEVER access GCS directly.
+    Startup event - vectors stored in Pinecone cloud, no local restore needed.
     """
-    if gcs_storage.use_gcs:
-        print("\n" + "="*70)
-        print("STARTUP: Restoring vector stores from GCS...")
-        print("="*70)
-        
-        client_ids = list(client_manager.clients.keys())
-        print(f"Found {len(client_ids)} registered clients")
-        
-        results = gcs_storage.restore_all_clients(client_ids)
-        
-        restored = sum(1 for v in results.values() if v)
-        print(f"\nRestored {restored}/{len(client_ids)} vector stores from GCS")
-        print("="*70 + "\n")
-    else:
-        print("[STARTUP] Not in GCP environment, using local vector stores")
+    print("[STARTUP] Server ready - using Pinecone cloud for vectors")
 
 
 class ChatRequest(BaseModel):
-    """SaaS Chat Request - Requires both client_id and user_id for data isolation."""
-    client_id: str = Field(..., description="Your store/business ID (e.g., 'myshop')", min_length=1)
+    """Chat Request - client_id comes from X-Client-ID header."""
     user_id: str = Field(..., description="Customer/WhatsApp ID (e.g., '+1234567890')", min_length=1)
     message: str = Field(..., description="Customer message", min_length=1)
     
-    @validator('client_id', 'user_id', 'message')
+    @validator('user_id', 'message')
     def no_empty_strings(cls, v):
         if not v or not v.strip():
             raise ValueError('Cannot be empty')
@@ -214,15 +196,8 @@ async def debug_client(client_id: str):
     }
     
     try:
-        # Check client registry
-        client = client_manager.get_client(client_id)
-        result["client_exists"] = client is not None
-        if client:
-            result["client_info"] = {
-                "name": client.get("name"),
-                "platform": client.get("platform"),
-                "ai_model": client.get("ai_model")
-            }
+        result["client_exists"] = True
+        result["note"] = "Client info now comes from API headers"
         
         # Check ChromaDB path
         chroma_path = f"data/clients/{client_id}/chroma_db"
@@ -280,186 +255,39 @@ async def debug_client(client_id: str):
         return result
 
 
-@app.post("/client/create", response_model=CreateClientResponse)
-async def create_client(request: CreateClientRequest) -> CreateClientResponse:
-    """
-    Create a new client with platform and credentials.
-    
-    Parameters:
-    - client_id: Unique identifier (e.g., "shopify_store_1")
-    - name: Client business name
-    - website_url: Client's website
-    - whatsapp_number: Contact number
-    - platform: Platform type (shopify, woocommerce, meta, custom)
-    - ai_model: AI model (openai or gemini)
-    - platform_credentials: Platform-specific credentials (dict)
-    
-    Example:
-    {
-      "client_id": "shopify_store_1",
-      "name": "My Shopify Store",
-      "website_url": "https://mystore.myshopify.com",
-      "whatsapp_number": "+1-555-0100",
-      "platform": "shopify",
-      "ai_model": "openai",
-      "platform_credentials": {
-        "store_url": "https://mystore.myshopify.com",
-        "access_token": "shppa_e23a8f7bc123"
-      }
-    }
-    """
-    try:
-        # Check if client already exists
-        if client_manager.client_exists(request.client_id):
-            return CreateClientResponse(
-                success=False,
-                client_id=request.client_id,
-                error=f"Client '{request.client_id}' already exists"
-            )
-        
-        # Add client with platform and credentials
-        success = client_manager.add_client(
-            client_id=request.client_id,
-            name=request.name,
-            website_url=request.website_url,
-            whatsapp_number=request.whatsapp_number,
-            ai_model=request.ai_model,
-            platform=request.platform,
-            platform_credentials=request.platform_credentials or {}
-        )
-        
-        if success:
-            has_creds = bool(request.platform_credentials)
-            return CreateClientResponse(
-                success=True,
-                client_id=request.client_id,
-                message=f"Client '{request.client_id}' created successfully{'with credentials' if has_creds else ''}",
-                platform=request.platform,
-                has_credentials=has_creds
-            )
-        else:
-            return CreateClientResponse(
-                success=False,
-                client_id=request.client_id,
-                error="Failed to create client"
-            )
-    
-    except Exception as e:
-        return CreateClientResponse(
-            success=False,
-            client_id=request.client_id,
-            error=f"Error creating client: {str(e)}"
-        )
-
-
-@app.get("/clients")
-async def list_clients():
-    """
-    List all registered clients with their platform and credential status.
-    
-    Returns:
-    - List of clients with id, name, platform, and credential status
-    """
-    try:
-        clients = client_manager.list_clients()
-        
-        formatted_clients = []
-        for client in clients:
-            formatted_clients.append({
-                "client_id": client.get("client_id"),
-                "name": client.get("name"),
-                "platform": client.get("platform"),
-                "website_url": client.get("website_url"),
-                "whatsapp_number": client.get("whatsapp_number"),
-                "ai_model": client.get("ai_model"),
-                "has_credentials": bool(client.get("platform_credentials")),
-                "created_at": client.get("created_at"),
-                "last_crawled": client.get("last_crawled")
-            })
-        
-        return {
-            "success": True,
-            "total": len(formatted_clients),
-            "clients": formatted_clients
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": str(e)
-        }
-
-
-@app.post("/clients/migrate")
-async def migrate_clients_from_json():
-    """
-    Migrate existing clients from JSON file to MySQL database.
-    One-time migration endpoint.
-    """
-    try:
-        count = client_manager.migrate_from_json("data/clients.json")
-        return {
-            "success": True,
-            "migrated": count,
-            "message": f"Migrated {count} clients from JSON to MySQL"
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": str(e)
-        }
-
-
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(request: ChatRequest, req: Request) -> ChatResponse:
     """
     Main Chat API - SaaS Ready!
     
-    Complete data isolation: Every client_id + user_id pair has separate data.
+    Headers Required:
+    - X-Client-ID: Your business/store ID (e.g., "myshop", "walmart")
+    - X-Client-Name: Business name
+    - X-AI-Model: (optional) "openai" or "gemini"
+    - X-Platform: (optional) "meta", "shopify", or "woocommerce"
     
-    Parameters:
-    - client_id: Your business/store ID (e.g., "myshop", "walmart")
+    Body:
     - user_id: Customer/WhatsApp ID (e.g., "+1234567890")
     - message: Customer message
     
     Response:
     - AI response with conversation memory
     - Product search results (if trained)
-    - Order information (if available)
-    
-    Data Isolation:
-    - Each (client_id, user_id) pair has SEPARATE conversations
-    - Conversation history is NEVER mixed between clients
-    - Each client has SEPARATE product database
-    - Same user_id can have different conversations in different clients
-    
-    Example (Client A - myshop):
-    {
-      "client_id": "myshop",
-      "user_id": "+1234567890",
-      "message": "Do you have Batman shirts?"
-    }
-    
-    Example (Client B - walmart, same user):
-    {
-      "client_id": "walmart",
-      "user_id": "+1234567890",
-      "message": "Do you have Batman shirts?"
-    }
-    → Different response! Different conversation history!
-    → Different products searched!
     """
     try:
-        # Validate client_id and user_id (SaaS security)
-        if not request.client_id or not request.user_id:
+        is_valid, error = validate_client_headers(req)
+        if not is_valid:
             return ChatResponse(
                 success=False,
-                answer="Error: Both client_id and user_id are required",
-                error="Missing required identifiers"
+                answer=f"Error: {error}",
+                error=error
             )
         
-        # Process chat with complete isolation
+        client = get_client_from_headers(req)
+        client_id = client["client_id"]
+        
         result = chat_controller.chat(
-            client_id=request.client_id,
+            client_id=client_id,
             user_id=request.user_id,
             message=request.message
         )
@@ -504,135 +332,77 @@ def _run_training(client_id: str, platform: str, api_url: str):
         print(f"❌ Background training error for {client_id}: {e}")
 
 
-@app.post("/train/{client_id}", response_model=TrainResponse)
-async def train_client(client_id: str, background_tasks: BackgroundTasks, api_url: str = "http://localhost:5000") -> TrainResponse:
+@app.post("/train", response_model=TrainResponse)
+async def train_client(req: Request, background_tasks: BackgroundTasks, api_url: str = "http://localhost:5000") -> TrainResponse:
     """
-    Train AI for a specific client (runs in background).
+    Train AI for a client (runs in background).
     
-    Automatically detects platform and trains using appropriate method.
-    Training runs in the background - the API returns immediately.
+    Headers Required:
+    - X-Client-ID: Client identifier
+    - X-Platform: Platform type (meta, shopify, woocommerce)
     
-    Parameters:
-    - client_id: Client identifier (e.g., "shopify_store_1")
-    - api_url: Backend API URL (defaults to http://localhost:5000)
-    
-    Returns:
-    - success: True (training started in background)
-    - platform: Detected platform
-    - message: Status message
-    
-    Example:
-    POST http://localhost:5000/train/shopify_store_1
-    
-    Returns immediately while training runs in background
+    Returns immediately while training runs in background.
     """
     try:
-        # Get client from registry
-        client = client_manager.get_client(client_id)
-        
-        if not client:
+        is_valid, error = validate_client_headers(req)
+        if not is_valid:
             return TrainResponse(
                 success=False,
-                client_id=client_id,
-                error=f"Client '{client_id}' not found"
+                client_id="",
+                error=error
             )
         
-        platform = client.get("platform")
+        client = get_client_from_headers(req)
+        client_id = client["client_id"]
+        platform = client["platform"]
         
-        if not platform:
-            return TrainResponse(
-                success=False,
-                client_id=client_id,
-                error=f"Client '{client_id}' has no platform configured"
-            )
+        ensure_client_directory(client_id)
         
-        # Add training as background task - returns immediately!
         background_tasks.add_task(_run_training, client_id, platform, api_url)
         
         return TrainResponse(
             success=True,
             client_id=client_id,
             platform=platform,
-            message=f"Training started for {client_id} ({platform}). Check /clients to see progress."
+            message=f"Training started for {client_id} ({platform})."
         )
     
     except Exception as e:
         return TrainResponse(
             success=False,
-            client_id=client_id,
+            client_id="",
             error=f"Error: {str(e)}"
         )
 
 
 @app.get("/api/products")
-async def get_products(client_id: str, platform: str = None):
+async def get_products(req: Request):
     """
-    Get products from platform API.
+    Get products info.
     
-    Fetches real products from Shopify, WooCommerce, Meta, or custom sources
-    using credentials stored in the client registry.
+    Headers Required:
+    - X-Client-ID: Client identifier
+    - X-Platform: Platform type
     
-    Parameters:
-    - client_id: Client identifier
-    - platform: Platform type (shopify, woocommerce, meta, custom)
-    
-    Returns:
-    - success: True/False
-    - products: List of products from platform
+    Note: Platform credentials should be sent via your portal API.
     """
     try:
-        client = client_manager.get_client(client_id)
+        is_valid, error = validate_client_headers(req)
+        if not is_valid:
+            return {"success": False, "error": error}
         
-        if not client:
-            return {
-                "success": False,
-                "error": f"Client '{client_id}' not found"
-            }
-        
-        client_platform = client.get("platform") or platform
-        credentials = client.get("platform_credentials", {})
-        
-        if not client_platform:
-            return {
-                "success": False,
-                "error": f"No platform configured for client '{client_id}'"
-            }
-        
-        products = []
-        
-        # Fetch from appropriate platform
-        if client_platform == "shopify":
-            products = _fetch_shopify_products(credentials)
-        elif client_platform == "woocommerce":
-            products = _fetch_woocommerce_products(credentials)
-        elif client_platform == "meta":
-            products = _fetch_meta_products(credentials)
-        elif client_platform == "custom":
-            # Custom uses Excel file - just return empty for API
-            return {
-                "success": True,
-                "client_id": client_id,
-                "platform": client_platform,
-                "products": [],
-                "note": "Custom products stored in Excel file. Use train_from_excel.py to train."
-            }
-        else:
-            return {
-                "success": False,
-                "error": f"Unknown platform: {client_platform}"
-            }
+        client = get_client_from_headers(req)
+        client_id = client["client_id"]
+        platform = client["platform"]
         
         return {
             "success": True,
             "client_id": client_id,
-            "platform": client_platform,
-            "products": products,
-            "product_count": len(products)
+            "platform": platform,
+            "products": [],
+            "note": "Use /api/sync to fetch and train products from portal API"
         }
-    
     except Exception as e:
-        import traceback
-        traceback.print_exc()
         return {
             "success": False,
             "error": str(e)
@@ -724,43 +494,18 @@ def _fetch_meta_products(credentials: dict) -> list:
 
 
 @app.post("/api/sync")
-async def sync_products(client_id: str, background_tasks: BackgroundTasks):
+async def sync_products(req: Request, background_tasks: BackgroundTasks):
     """
     Sync and train products from external portal API.
     
+    Headers Required:
+    - X-Client-ID: Your client identifier
+    
     FLOW:
-    1. Portal calls: POST /api/sync?client_id=meta_store_1
-    2. We call YOUR API (URL configured in client) with client_id
-    3. Your API sends products in response
-    4. We receive and train
-    
-    EXPECTED RESPONSE FORMAT FROM YOUR API:
-    YOUR_API should send products in this JSON format:
-    
-    {
-        "success": true,
-        "products": [
-            {
-                "product_id": "123456",           ← REQUIRED
-                "catalogid": "cat_123",           ← REQUIRED
-                "name": "Running Shoes",
-                "price": 99.99,
-                "description": "Great shoes",
-                "image": "https://example.com/image.jpg",
-                "availability": "in_stock"
-            },
-            ...
-        ]
-    }
-    
-    MINIMUM REQUIRED FIELDS PER PRODUCT:
-    - product_id: Unique product identifier
-    - catalogid: Catalog identifier
-    - name: Product name
-    - price: Product price
-    
-    Parameters:
-    - client_id: Your client identifier
+    1. Portal calls: POST /api/sync with X-Client-ID header
+    2. We call portal API with client_id
+    3. Portal API sends products in response
+    4. We train the AI
     
     Returns:
     - success: True/False
@@ -768,15 +513,17 @@ async def sync_products(client_id: str, background_tasks: BackgroundTasks):
     - message: Status message
     """
     try:
-        # Get client
-        client = client_manager.get_client(client_id)
-        
-        if not client:
+        is_valid, error = validate_client_headers(req)
+        if not is_valid:
             return SyncResponse(
                 success=False,
-                client_id=client_id,
-                error=f"Client '{client_id}' not found"
+                client_id="",
+                error=error
             )
+        
+        client = get_client_from_headers(req)
+        client_id = client["client_id"]
+        ensure_client_directory(client_id)
         
         # Get portal API URL from .env file
         portal_api_url = os.getenv("PORTAL_API_URL")
@@ -897,14 +644,14 @@ async def upload_company_info(request: CompanyInfoRequest, background_tasks: Bac
         client_id = request.client_id
         company_info = request.company_info
         
-        # Check if client exists
-        client = client_manager.get_client(client_id)
-        if not client:
+        if not client_id:
             return CompanyInfoResponse(
                 success=False,
                 client_id=client_id,
-                error=f"Client '{client_id}' not found. Create client first."
+                error="client_id is required"
             )
+        
+        ensure_client_directory(client_id)
         
         # Save company info to file
         client_dir = f"data/clients/{client_id}"
@@ -982,14 +729,7 @@ async def upload_company_file(
                 error="Only .txt files are supported. Please upload a text file."
             )
         
-        # Check if client exists
-        client = client_manager.get_client(client_id)
-        if not client:
-            return CompanyInfoResponse(
-                success=False,
-                client_id=client_id,
-                error=f"Client '{client_id}' not found. Create client first."
-            )
+        ensure_client_directory(client_id)
         
         # Read file content
         content = await file.read()
@@ -1192,8 +932,7 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"[2/3] Generating embeddings...")
         step_start = time.time()
         
-        client = client_manager.get_client(client_id)
-        ai_model = client.get("ai_model", "openai") if client else "openai"
+        ai_model = "openai"
         
         if ai_model == "gemini":
             embeddings_model = GoogleGenerativeAIEmbeddings(

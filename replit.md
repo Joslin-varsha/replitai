@@ -14,7 +14,28 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 - **Chat Controller**: RAG router with intent detection (`chat_controller.py`)
 - **Memory**: Conversation history with 5-message context (`conversation_memory.py`)
 - **Vector Storage**: Pinecone cloud (namespace per client for isolation)
-- **Client Registry**: Per-client isolation with GCS persistence (`client_manager.py`)
+- **Client Info**: Passed via API headers (no local client registry)
+
+## Client Info via Headers
+
+All APIs receive client details via HTTP headers (no database needed):
+
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Client-ID` | Yes | Unique client identifier |
+| `X-Client-Name` | No | Business name |
+| `X-AI-Model` | No | "openai" (default) or "gemini" |
+| `X-Platform` | No | "meta" (default), "shopify", or "woocommerce" |
+
+### Example API Call:
+```
+POST /chat
+Headers:
+  X-Client-ID: test_meta_store_1
+  X-Client-Name: Test Store
+Body:
+  {"user_id": "+1234567890", "message": "Hello"}
+```
 
 ## Storage Architecture (Pinecone Cloud)
 
@@ -28,27 +49,24 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 2. Instant startup (no downloads needed)
 3. Real-time vector search
 
-### Storage Rules
-- Pinecone is source of truth
-- No local vector storage needed
-- Client isolation via namespaces
-
 ## Key Features
 
-- Fast embeddings: `text-embedding-3-small` model (~5x faster than default)
+- Fast embeddings: `text-embedding-3-small` model
 - 1 embedding per product (no chunking) - faster training
 - Dual-strategy product search (exact + fuzzy matching)
 - Intent detection (greetings, product_search, order_tracking, general_question)
 - Human-like conversational responses (2-3 sentences, warm tone)
 - Memory-based conversations (remembers last 5 messages)
 
-## Platforms Supported
+## API Endpoints
 
-| Platform | Sync Method | Credentials |
-|----------|-------------|-------------|
-| Meta | Portal API (`/api/sync`) | None |
-| Shopify | Direct API | access_token |
-| WooCommerce | Direct API | consumer_key + secret |
+| Endpoint | Method | Headers Required | Description |
+|----------|--------|------------------|-------------|
+| `/chat` | POST | X-Client-ID | Main chat API |
+| `/api/sync` | POST | X-Client-ID | Sync products from portal |
+| `/train` | POST | X-Client-ID, X-Platform | Train AI model |
+| `/api/upload-company-info` | POST | - | Upload company info (body) |
+| `/debug/{client_id}` | GET | - | Debug client status |
 
 ## File Structure
 
@@ -57,10 +75,10 @@ api.py                  # Main FastAPI server
 ai_agent.py             # OpenAI/Gemini agents with RAG
 chat_controller.py      # Intent detection & routing
 conversation_memory.py  # SQLite conversation storage
-client_manager.py       # Client registry with GCS sync
+client_manager.py       # Header extraction utilities
 pinecone_storage.py     # Pinecone cloud vector storage
-training/               # Training scripts per platform (no chunking)
-data/clients/           # Per-client metadata (local cache)
+training/               # Training scripts per platform
+data/clients/           # Per-client local cache
 ```
 
 ## Environment Variables
@@ -70,21 +88,15 @@ OPENAI_API_KEY          # Required
 PINECONE_API_KEY        # Required - Pinecone cloud
 PINECONE_HOST           # Required - Pinecone index host URL
 PORTAL_API_URL          # Meta product API
-GCS_BUCKET              # Cloud storage bucket (for client registry)
 ```
-
-## Deployment
-
-- **Platform**: GCP Cloud Run
-- **Staging**: Deploy with `--no-traffic --tag staging`
-- **Go Live**: Shift traffic after testing
-- **Vectors**: Stored in Pinecone cloud (no local data needed)
 
 ## Recent Changes (Jan 2025)
 
+- Switched to header-based client info (no local database)
+- Removed /clients and /clients/create endpoints
+- All client details now passed via X-Client-* headers
 - Migrated from ChromaDB + GCS to Pinecone cloud storage
-- Removed GCS zip-based vector storage (vectors now in Pinecone)
-- Added PineconeAgent for cloud-based RAG queries
+- PineconeAgent for cloud-based RAG queries
 - Namespace-per-client isolation in Pinecone
 - Instant startup (no vector downloads needed)
 
