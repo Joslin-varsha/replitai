@@ -688,31 +688,33 @@ class PineconeAgent:
             name = doc.get('metadata', {}).get('name', '').lower()
             content = doc.get('page_content', '').lower()
             
-            # Count how many keywords match in product name
+            # Count how many keywords match in product name and content
             name_matches = sum(1 for kw in keywords if kw in name)
             content_matches = sum(1 for kw in keywords if kw in content)
             
-            # Exact match: ALL keywords must be found in product name
-            exact_match = name_matches == len(keywords) and len(keywords) > 0
+            # Calculate match percentages
+            name_pct = (name_matches / len(keywords) * 100) if keywords else 0
+            content_pct = (content_matches / len(keywords) * 100) if keywords else 0
             
-            # Fuzzy match: keyword in description but not all in name
-            fuzzy_match = content_matches >= 1 and not exact_match
-            
-            if exact_match:
+            # Exact match: 85%+ keywords in product name
+            # Fuzzy match: 50%+ keywords in content (but <85% in name)
+            # Semantic: high similarity score only
+            if name_pct >= 85:
                 doc['match_type'] = 'exact'
-                doc['match_count'] = name_matches
+                doc['match_pct'] = name_pct
                 exact_matches.append(doc)
-                print(f"[Filter] EXACT ({name_matches}/{len(keywords)} kw): {name[:50]}... (score={score:.3f})")
-            elif fuzzy_match and score >= score_threshold:
+                print(f"[Filter] EXACT ({name_pct:.0f}%): {name[:50]}... (score={score:.3f})")
+            elif content_pct >= 50 and score >= score_threshold:
                 doc['match_type'] = 'fuzzy'
+                doc['match_pct'] = content_pct
                 fuzzy_matches.append(doc)
-                print(f"[Filter] FUZZY ({content_matches}/{len(keywords)} kw): {name[:50]}... (score={score:.3f})")
+                print(f"[Filter] FUZZY ({content_pct:.0f}%): {name[:50]}... (score={score:.3f})")
             elif score >= score_threshold + 0.1:  # Higher threshold for semantic-only
                 doc['match_type'] = 'semantic'
                 semantic_matches.append(doc)
                 print(f"[Filter] SEMANTIC: {name[:50]}... (score={score:.3f})")
             else:
-                print(f"[Filter] REJECTED ({name_matches} name, {content_matches} content): {name[:50]}... (score={score:.3f})")
+                print(f"[Filter] REJECTED (name={name_pct:.0f}%, content={content_pct:.0f}%): {name[:50]}... (score={score:.3f})")
         
         # Prioritize: exact matches (ALL), then fuzzy + semantic (max 5 combined)
         result = exact_matches  # All exact matches
