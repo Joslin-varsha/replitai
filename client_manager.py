@@ -37,11 +37,21 @@ def get_client_from_headers(request: Request) -> Dict:
 
 def validate_client_headers(request: Request) -> tuple[bool, str]:
     """
-    Validate that required client headers are present.
+    Validate that required client headers are present and API key is valid.
+    
+    Required Headers:
+        X-Client-ID: Unique client identifier
+        X-API-Key: API key matching CHATBOT_API_KEY env var (if set)
     
     Returns:
         (is_valid, error_message)
     """
+    api_key = os.getenv("CHATBOT_API_KEY")
+    if api_key:
+        provided_key = request.headers.get("X-API-Key", "").strip()
+        if provided_key != api_key:
+            return False, "Invalid or missing X-API-Key header"
+    
     client_id = request.headers.get("X-Client-ID", "").strip()
     
     if not client_id:
