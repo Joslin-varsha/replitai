@@ -709,12 +709,14 @@ class PineconeAgent:
             else:
                 print(f"[Filter] REJECTED: {name[:50]}... (score={score:.3f})")
         
-        # Prioritize: exact > fuzzy > semantic, limit to 3 results
-        result = exact_matches[:3]
-        if len(result) < 3:
-            result.extend(fuzzy_matches[:3 - len(result)])
-        if len(result) < 3:
-            result.extend(semantic_matches[:3 - len(result)])
+        # Prioritize: exact matches (ALL), then fuzzy + semantic (max 5 combined)
+        result = exact_matches  # All exact matches
+        
+        # Add fuzzy and semantic up to 5 total (if no exact matches)
+        if not exact_matches:
+            result.extend(fuzzy_matches[:5])
+            if len(result) < 5:
+                result.extend(semantic_matches[:5 - len(result)])
         
         return result
 
