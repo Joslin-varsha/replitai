@@ -42,3 +42,4 @@ run = ["sh", "-c", "python src/main.py"]
 [userenv]
 
 [userenv.shared]
+PINECONE_HOST = "https://salegrowy-8p9vzkn.svc.aped-4627-b74a.pinecone.io"

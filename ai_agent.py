@@ -596,3 +596,155 @@ Remember previous conversation context to give personalized responses."""
                 "answer": f"I apologize, I encountered an error: {str(e)}",
                 "sources": []
             }
+
+
+class PineconeAgent:
+    """Agent that uses Pinecone cloud vector storage instead of local ChromaDB."""
+    
+    def __init__(self, client_id: str, api_key: Optional[str] = None, ai_model: str = "openai"):
+        """Initialize Pinecone-backed agent.
+        
+        Args:
+            client_id: Client ID (used as Pinecone namespace)
+            api_key: OpenAI or Gemini API key
+            ai_model: 'openai' or 'gemini'
+        """
+        self.client_id = client_id
+        self.ai_model = ai_model
+        self.api_key = api_key
+        
+        if ai_model == "openai":
+            self.api_key = api_key or os.getenv("OPENAI_API_KEY")
+        else:
+            self.api_key = api_key or os.getenv("GEMINI_API_KEY")
+        
+        try:
+            from pinecone_storage import pinecone_storage
+            self.pinecone = pinecone_storage
+            self.enabled = pinecone_storage.enabled
+            print(f"[PineconeAgent] Initialized for client {client_id}, enabled={self.enabled}")
+        except Exception as e:
+            print(f"[PineconeAgent] Failed to initialize: {e}")
+            self.pinecone = None
+            self.enabled = False
+    
+    def _get_embeddings_model(self):
+        """Get embeddings model - must match training model."""
+        if self.ai_model == "gemini":
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
+            return GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",
+                google_api_key=os.getenv("GEMINI_API_KEY")
+            )
+        else:
+            from langchain_openai import OpenAIEmbeddings
+            return OpenAIEmbeddings(model="text-embedding-3-small", api_key=self.api_key)
+    
+    def chat(self, messages: list, **kwargs) -> str:
+        """Chat with LLM."""
+        try:
+            if self.ai_model == "gemini":
+                import google.generativeai as genai
+                genai.configure(api_key=self.api_key)
+                model = genai.GenerativeModel('gemini-1.5-flash')
+                prompt = "\n".join([f"{m['role']}: {m['content']}" for m in messages])
+                response = model.generate_content(prompt)
+                return response.text
+            else:
+                from openai import OpenAI
+                client = OpenAI(api_key=self.api_key)
+                response = client.chat.completions.create(
+                    model="gpt-3.5-turbo",
+                    messages=messages,
+                    **kwargs
+                )
+                return response.choices[0].message.content
+        except Exception as e:
+            return f"Error: {str(e)}"
+    
+    def answer_question(self, question: str, intent: str = "product_search", conversation_history: list = None) -> Dict[str, Any]:
+        """Answer a question using Pinecone RAG."""
+        try:
+            print(f"\n[PineconeAgent] Query: '{question}' | Intent: {intent}")
+            
+            system_prompt = """You are a friendly, helpful customer service assistant. Your personality:
+- Be warm and conversational (like talking to a friend, not a robot)
+- Keep answers SHORT (2-3 sentences max)
+- If something is unclear, ask a simple follow-up question
+- Be empathetic and understanding"""
+
+            messages = [{"role": "system", "content": system_prompt}]
+            
+            if conversation_history:
+                for msg in conversation_history[-5:]:
+                    messages.append({"role": msg["role"], "content": msg["content"]})
+            
+            if not self.enabled or not self.pinecone:
+                print(f"[PineconeAgent] Pinecone not enabled, using direct chat")
+                messages.append({"role": "user", "content": question})
+                response = self.chat(messages)
+                return {"answer": response, "sources": []}
+            
+            embeddings_model = self._get_embeddings_model()
+            query_embedding = embeddings_model.embed_query(question)
+            
+            if intent == "general_question":
+                docs = self.pinecone.search_company_info(self.client_id, query_embedding, top_k=3)
+                if docs:
+                    context = "\n\n".join([d['page_content'] for d in docs])
+                    messages.append({"role": "user", "content": f"Company Info:\n{context}\n\nQuestion: {question}\n\nAnswer naturally in 2-3 sentences:"})
+                    response = self.chat(messages)
+                    return {"answer": response, "sources": []}
+                
+                messages.append({"role": "user", "content": question})
+                response = self.chat(messages)
+                return {"answer": response, "sources": []}
+            
+            docs = self.pinecone.search_products(self.client_id, query_embedding, top_k=5)
+            print(f"[PineconeAgent] Found {len(docs)} products")
+            
+            if not docs:
+                messages.append({"role": "user", "content": f"Customer asks: {question}\n\nNo matching products found. Politely let them know and ask if they'd like help finding something else."})
+                response = self.chat(messages)
+                return {"answer": response, "sources": []}
+            
+            context = "\n\n---\n\n".join([d['page_content'] for d in docs[:5]])
+            
+            messages.append({"role": "user", "content": f"""Available Products:
+{context}
+
+Customer asks: "{question}"
+
+Based on the products above, give a helpful, conversational response in 2-3 sentences. Mention specific products by name if relevant."""})
+            
+            response = self.chat(messages)
+            
+            sources = []
+            for doc in docs[:5]:
+                meta = doc.get('metadata', {})
+                source = {
+                    'product': meta.get('name', ''),
+                    'product_id': meta.get('product_id', ''),
+                    'price': meta.get('price', ''),
+                }
+                if meta.get('image'):
+                    image_url = meta['image']
+                    if image_url.startswith('http://'):
+                        image_url = image_url.replace('http://', 'https://', 1)
+                    source['image'] = image_url
+                if source.get('product'):
+                    sources.append(source)
+            
+            return {
+                "answer": response,
+                "sources": sources
+            }
+            
+        except Exception as e:
+            print(f"[PineconeAgent] Error: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "answer": "I apologize, but I encountered an error. Please try again.",
+                "sources": []
+            }

@@ -11,8 +11,8 @@ from dotenv import load_dotenv
 from conversation_memory import ConversationMemory
 from client_config import ClientConfig
 from ecommerce_tools import EcommerceTools
-from ai_agent import OpenAIAgent, GeminiAgent
-from gcs_storage import gcs_storage
+from ai_agent import OpenAIAgent, GeminiAgent, PineconeAgent
+from pinecone_storage import pinecone_storage
 
 load_dotenv()
 
@@ -806,7 +806,7 @@ Always be helpful, professional, patient, and conversational."""
             }
     
     def _load_rag_agent(self, client_id: str):
-        """Load RAG agent for client."""
+        """Load RAG agent for client - uses Pinecone cloud storage."""
         from client_manager import ClientManager
         
         manager = ClientManager()
@@ -818,38 +818,17 @@ Always be helpful, professional, patient, and conversational."""
         
         ai_model = client_info.get("ai_model", "openai")
         
-        # Always use local path for ChromaDB (it needs local filesystem)
-        # Runtime NEVER accesses GCS - data is restored on startup
-        vector_store_path = f"data/clients/{client_id}/chroma_db"
-        
-        # Check if vector store exists (locally)
-        exists = os.path.exists(vector_store_path)
         print(f"[RAG DEBUG] Client: {client_id}")
-        print(f"[RAG DEBUG] Vector store path: {vector_store_path}")
-        print(f"[RAG DEBUG] Path exists: {exists}")
+        print(f"[RAG DEBUG] Using Pinecone cloud storage")
+        print(f"[RAG DEBUG] AI model: {ai_model}")
         
-        if not exists:
-            print(f"[RAG DEBUG] ⚠️ Vector store NOT found - falling back to direct chat")
-            return None
+        if pinecone_storage and pinecone_storage.enabled:
+            print(f"[RAG DEBUG] ✓ Pinecone enabled, loading PineconeAgent...")
+            agent = PineconeAgent(client_id=client_id, ai_model=ai_model)
+            print(f"[RAG DEBUG] ✓ PineconeAgent loaded")
+            return agent
         
-        print(f"[RAG DEBUG] ✓ Vector store found! Using {ai_model} model")
-        
-        if ai_model == "openai":
-            api_key = os.getenv("OPENAI_API_KEY")
-            if api_key:
-                print(f"[RAG DEBUG] Loading OpenAIAgent...")
-                agent = OpenAIAgent(api_key=api_key, persist_directory=vector_store_path)
-                print(f"[RAG DEBUG] ✓ OpenAIAgent loaded. Vector store status: {agent.vector_store is not None}")
-                return agent
-        elif ai_model == "gemini":
-            api_key = os.getenv("GEMINI_API_KEY")
-            if api_key:
-                print(f"[RAG DEBUG] Loading GeminiAgent...")
-                agent = GeminiAgent(api_key=api_key, persist_directory=vector_store_path)
-                print(f"[RAG DEBUG] ✓ GeminiAgent loaded. Vector store status: {agent.vector_store is not None}")
-                return agent
-        
-        print(f"[RAG DEBUG] ⚠️ No API key found for {ai_model}")
+        print(f"[RAG DEBUG] ⚠️ Pinecone not available, falling back to direct chat")
         return None
     
     def _build_message_history(self, context: Dict) -> List[Dict]:

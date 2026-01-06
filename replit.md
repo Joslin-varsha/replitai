@@ -10,36 +10,33 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 ## Architecture
 
 - **API Server**: FastAPI (`api.py`)
-- **AI Agents**: OpenAI/Gemini (`ai_agent.py`)
+- **AI Agents**: OpenAI/Gemini with Pinecone RAG (`ai_agent.py`)
 - **Chat Controller**: RAG router with intent detection (`chat_controller.py`)
 - **Memory**: Conversation history with 5-message context (`conversation_memory.py`)
-- **Storage**: ChromaDB vectors (zip-based GCS persistence)
+- **Vector Storage**: Pinecone cloud (namespace per client for isolation)
 - **Client Registry**: Per-client isolation with GCS persistence (`client_manager.py`)
 
-## Storage Architecture (Zip-Based)
+## Storage Architecture (Pinecone Cloud)
 
 ### Training Flow
 1. Generate embeddings (1 per product, no chunking)
-2. Persist vector store locally
-3. Zip the vector store directory
-4. Upload zip to GCS (async, non-blocking)
+2. Upsert directly to Pinecone cloud
+3. Each client gets own namespace for isolation
 
 ### Runtime Flow
-1. On FastAPI startup, check local vector store
-2. If missing, download zip from GCS
-3. Unzip to local disk and load
-4. Runtime queries NEVER access GCS
+1. Query Pinecone directly (no local storage)
+2. Instant startup (no downloads needed)
+3. Real-time vector search
 
 ### Storage Rules
-- GCS is source of truth
-- Docker disk is temporary cache
-- No continuous sync between Docker and GCS
+- Pinecone is source of truth
+- No local vector storage needed
+- Client isolation via namespaces
 
 ## Key Features
 
 - Fast embeddings: `text-embedding-3-small` model (~5x faster than default)
 - 1 embedding per product (no chunking) - faster training
-- Async GCS uploads (non-blocking training)
 - Dual-strategy product search (exact + fuzzy matching)
 - Intent detection (greetings, product_search, order_tracking, general_question)
 - Human-like conversational responses (2-3 sentences, warm tone)
@@ -56,22 +53,24 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 ## File Structure
 
 ```
-api.py                  # Main FastAPI server with startup GCS restore
+api.py                  # Main FastAPI server
 ai_agent.py             # OpenAI/Gemini agents with RAG
 chat_controller.py      # Intent detection & routing
 conversation_memory.py  # SQLite conversation storage
 client_manager.py       # Client registry with GCS sync
-gcs_storage.py          # Zip-based GCS helper for ChromaDB
+pinecone_storage.py     # Pinecone cloud vector storage
 training/               # Training scripts per platform (no chunking)
-data/clients/           # Per-client data (local cache)
+data/clients/           # Per-client metadata (local cache)
 ```
 
 ## Environment Variables
 
 ```
 OPENAI_API_KEY          # Required
+PINECONE_API_KEY        # Required - Pinecone cloud
+PINECONE_HOST           # Required - Pinecone index host URL
 PORTAL_API_URL          # Meta product API
-GCS_BUCKET              # Cloud storage bucket
+GCS_BUCKET              # Cloud storage bucket (for client registry)
 ```
 
 ## Deployment
@@ -79,17 +78,15 @@ GCS_BUCKET              # Cloud storage bucket
 - **Platform**: GCP Cloud Run
 - **Staging**: Deploy with `--no-traffic --tag staging`
 - **Go Live**: Shift traffic after testing
-- **Data**: Excluded from Docker image via `.dockerignore`, comes from GCS
+- **Vectors**: Stored in Pinecone cloud (no local data needed)
 
-## Recent Changes (Dec 2024)
+## Recent Changes (Jan 2025)
 
-- Switched to `text-embedding-3-small` for ~5x faster training
-- Refactored to zip-based GCS storage (no individual file uploads)
-- Removed document chunking (1 embedding per product)
-- Added async GCS upload (non-blocking training)
-- Added FastAPI startup restore from GCS
-- Created `.dockerignore` to exclude data/ from Docker image
-- Created `Procfile` for GCP Cloud Build
+- Migrated from ChromaDB + GCS to Pinecone cloud storage
+- Removed GCS zip-based vector storage (vectors now in Pinecone)
+- Added PineconeAgent for cloud-based RAG queries
+- Namespace-per-client isolation in Pinecone
+- Instant startup (no vector downloads needed)
 
 ## Documentation
 

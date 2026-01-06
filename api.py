@@ -1095,174 +1095,127 @@ def _train_company_info_background(client_id: str, company_info: str):
 def _train_from_portal_products(client_id: str, products: list):
     """Train products received from portal API in background.
     
-    Optimized for speed:
+    Uses Pinecone for vector storage (no local ChromaDB/GCS):
     - 1 embedding per product (no chunking)
     - text-embedding-3-small model (~5x faster)
-    - Timing logs for debugging
+    - Direct upsert to Pinecone cloud
     """
     import time
-    import shutil
     total_start = time.time()
     
     try:
-        # Create log file for training
         log_file = f"data/clients/{client_id}/training_log.txt"
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
         
-        # Clear old log
         with open(log_file, "w", encoding="utf-8") as f:
             f.write("")
         
-        # Helper function to log to both console and file
         def log_msg(msg):
             print(msg)
             with open(log_file, "a", encoding="utf-8") as f:
                 f.write(msg + "\n")
         
         log_msg(f"\n{'='*60}")
-        log_msg(f"Training AI for {client_id} from Portal Products")
+        log_msg(f"Training AI for {client_id} (Pinecone Cloud)")
         log_msg(f"{'='*60}\n")
         
-        # Import training utilities
         from langchain_openai import OpenAIEmbeddings
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
-        from langchain_community.vectorstores import Chroma
-        from langchain_core.documents import Document
+        from pinecone_storage import pinecone_storage
         import json
         
-        log_msg(f"[1/4] Processing {len(products)} products (1 embedding per product, no chunking)...")
+        log_msg(f"[1/3] Processing {len(products)} products...")
         step_start = time.time()
         
-        # Convert products to documents - NO CHUNKING for speed
         documents = []
         for product in products:
-            # Extract product fields
             product_name = product.get('name', 'Unknown')
             product_id = str(product.get('product_id', ''))
             catalogid = str(product.get('catalogid', ''))
             price = product.get('price', '0')
             description = product.get('description', '')
             image = product.get('image', '')
+            category = product.get('category', '')
+            currency = product.get('currency', 'USD')
             
-            # Build product text
             text = f"Product: {product_name}\n"
             text += f"ID: {product_id}\n"
-            text += f"Catalog ID: {catalogid}\n"
-            text += f"Price: ${price}\n"
+            text += f"Price: {currency} {price}\n"
             
             if description:
                 text += f"Description: {description[:500]}\n"
-            if image:
-                text += f"Image: {image}\n"
+            if category:
+                text += f"Category: {category}\n"
             
-            # Add any extra fields
             for key, value in product.items():
-                if key not in ['product_id', 'catalogid', 'name', 'price', 'description', 'image']:
+                if key not in ['product_id', 'catalogid', 'name', 'price', 'description', 'image', 'category', 'currency']:
                     if value:
                         text += f"{key.title()}: {value}\n"
             
-            # Create metadata matching retrieval logic expectations
-            metadata_dict = {
-                "product": product_name,
-                "product_id": product_id,
-                "price": str(price),
-                "catalogid": catalogid,
-                "source": "portal_api"
-            }
-            
-            if image:
-                metadata_dict["image"] = image
-            
-            doc = Document(
-                page_content=text,
-                metadata=metadata_dict
-            )
-            documents.append(doc)
+            documents.append({
+                'page_content': text,
+                'metadata': {
+                    'product_id': product_id,
+                    'name': product_name,
+                    'price': str(price),
+                    'currency': currency,
+                    'category': category,
+                    'catalogid': catalogid,
+                    'image': image,
+                    'source': 'portal_api'
+                }
+            })
         
         doc_time = time.time() - step_start
         log_msg(f"  ✓ Created {len(documents)} documents ({doc_time:.2f}s)")
         
-        # Create embeddings
-        log_msg(f"[2/4] Initializing embeddings...")
+        log_msg(f"[2/3] Generating embeddings...")
         step_start = time.time()
         
-        # Get AI model from client registry
         client = client_manager.get_client(client_id)
         ai_model = client.get("ai_model", "openai") if client else "openai"
         
         if ai_model == "gemini":
-            embeddings = GoogleGenerativeAIEmbeddings(
+            embeddings_model = GoogleGenerativeAIEmbeddings(
                 model="models/embedding-001",
                 google_api_key=os.getenv("GEMINI_API_KEY")
             )
             log_msg(f"  → Using Gemini embeddings")
         else:
-            embeddings = OpenAIEmbeddings(
+            embeddings_model = OpenAIEmbeddings(
                 model="text-embedding-3-small",
                 api_key=os.getenv("OPENAI_API_KEY")
             )
-            log_msg(f"  → Using OpenAI text-embedding-3-small (fast model)")
+            log_msg(f"  → Using OpenAI text-embedding-3-small")
         
-        init_time = time.time() - step_start
-        log_msg(f"  ✓ Embeddings initialized ({init_time:.2f}s)")
+        texts = [doc['page_content'] for doc in documents]
+        embeddings = embeddings_model.embed_documents(texts)
         
-        # Create vector database
-        log_msg(f"[3/4] Creating vector database...")
-        db_path = f"data/clients/{client_id}/chroma_db"
+        embed_time = time.time() - step_start
+        log_msg(f"  ✓ Generated {len(embeddings)} embeddings ({embed_time:.2f}s)")
         
-        # Clear old database completely to avoid tenant errors
-        if os.path.exists(db_path):
-            shutil.rmtree(db_path)
-            log_msg(f"  → Cleared old database")
-        os.makedirs(db_path, exist_ok=True)
-        
+        log_msg(f"[3/3] Uploading to Pinecone...")
         step_start = time.time()
         
-        # Use PersistentClient with allow_reset to avoid tenant errors
-        import chromadb
-        from chromadb.config import Settings
+        pinecone_storage.delete_namespace(client_id, include_company=False)
+        log_msg(f"  → Cleared old vectors")
         
-        chroma_client = chromadb.PersistentClient(
-            path=db_path,
-            settings=Settings(
-                allow_reset=True,
-                anonymized_telemetry=False
-            )
-        )
+        success = pinecone_storage.upsert_products(client_id, documents, embeddings)
         
-        # Reset to ensure clean state
-        chroma_client.reset()
-        log_msg(f"  → Database reset complete")
+        upload_time = time.time() - step_start
         
-        vectorstore = Chroma.from_documents(
-            documents=documents,
-            embedding=embeddings,
-            client=chroma_client,
-            collection_name="products"
-        )
-        embed_time = time.time() - step_start
-        log_msg(f"  ✓ Embeddings created ({embed_time:.2f}s) - {embed_time/len(documents):.2f}s per product")
+        if success:
+            log_msg(f"  ✓ Uploaded to Pinecone ({upload_time:.2f}s)")
+        else:
+            log_msg(f"  ⚠️ Pinecone upload failed, check logs")
         
-        persist_time = 0.0
-        log_msg(f"  ✓ Vector store persisted (using PersistentClient)")
-        
-        # Sync to GCS (async, non-blocking)
-        log_msg(f"[4/4] Finalizing...")
-        try:
-            from gcs_storage import gcs_storage
-            if gcs_storage and gcs_storage.use_gcs:
-                log_msg(f"  → Starting background GCS upload...")
-                gcs_storage.sync_to_gcs_async(client_id)
-        except Exception as e:
-            log_msg(f"  ⚠️ GCS sync skipped: {e}")
-        
-        # Save metadata
         metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"
         metadata = {
             "products_trained": len(products),
             "product_ids": [str(p.get('product_id')) for p in products],
             "catalogids": list(set([str(p.get('catalogid')) for p in products])),
-            "training_source": "portal_api"
+            "training_source": "portal_api",
+            "storage": "pinecone"
         }
         
         with open(metadata_path, "w") as f:
@@ -1275,9 +1228,8 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"{'='*60}")
         log_msg(f"  📊 Timing Summary:")
         log_msg(f"     - Create documents:  {doc_time:.2f}s")
-        log_msg(f"     - Init embeddings:   {init_time:.2f}s")
         log_msg(f"     - Generate vectors:  {embed_time:.2f}s ({len(documents)} products)")
-        log_msg(f"     - Persist to disk:   {persist_time:.2f}s")
+        log_msg(f"     - Upload to cloud:   {upload_time:.2f}s")
         log_msg(f"     - TOTAL:             {total_time:.2f}s")
         log_msg(f"{'='*60}\n")
     
@@ -1287,7 +1239,6 @@ def _train_from_portal_products(client_id: str, products: list):
         print(error_msg)
         traceback.print_exc()
         
-        # Also log to file
         log_file = f"data/clients/{client_id}/training_log.txt"
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
         with open(log_file, "a") as f:
