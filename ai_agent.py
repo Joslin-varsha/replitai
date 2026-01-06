@@ -662,6 +662,62 @@ class PineconeAgent:
         except Exception as e:
             return f"Error: {str(e)}"
     
+    def _filter_relevant_products(self, docs: List[Dict[str, Any]], query: str, score_threshold: float = 0.3) -> List[Dict[str, Any]]:
+        """
+        Filter products by relevance using 3-tier strategy:
+        1. Exact match (keyword in product name) - highest priority
+        2. Fuzzy match (partial keyword match) - medium priority  
+        3. Semantic match (above score threshold) - lowest priority
+        
+        Returns only truly relevant products.
+        """
+        import re
+        
+        query_lower = query.lower()
+        keywords = [w for w in re.findall(r'\b\w+\b', query_lower) 
+                   if len(w) > 2 and w not in {'you', 'have', 'the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'are', 'any', 'your'}]
+        
+        print(f"[Filter] Query keywords: {keywords}")
+        
+        exact_matches = []
+        fuzzy_matches = []
+        semantic_matches = []
+        
+        for doc in docs:
+            score = doc.get('score', 0)
+            name = doc.get('metadata', {}).get('name', '').lower()
+            content = doc.get('page_content', '').lower()
+            
+            # Check for exact keyword matches in product name
+            exact_match = any(kw in name for kw in keywords)
+            
+            # Check for fuzzy matches (keyword in description)
+            fuzzy_match = any(kw in content for kw in keywords)
+            
+            if exact_match:
+                doc['match_type'] = 'exact'
+                exact_matches.append(doc)
+                print(f"[Filter] EXACT: {name[:50]}... (score={score:.3f})")
+            elif fuzzy_match and score >= score_threshold:
+                doc['match_type'] = 'fuzzy'
+                fuzzy_matches.append(doc)
+                print(f"[Filter] FUZZY: {name[:50]}... (score={score:.3f})")
+            elif score >= score_threshold + 0.1:  # Higher threshold for semantic-only
+                doc['match_type'] = 'semantic'
+                semantic_matches.append(doc)
+                print(f"[Filter] SEMANTIC: {name[:50]}... (score={score:.3f})")
+            else:
+                print(f"[Filter] REJECTED: {name[:50]}... (score={score:.3f})")
+        
+        # Prioritize: exact > fuzzy > semantic, limit to 3 results
+        result = exact_matches[:3]
+        if len(result) < 3:
+            result.extend(fuzzy_matches[:3 - len(result)])
+        if len(result) < 3:
+            result.extend(semantic_matches[:3 - len(result)])
+        
+        return result
+
     def answer_question(self, question: str, intent: str = "product_search", conversation_history: list = None) -> Dict[str, Any]:
         """Answer a question using Pinecone RAG."""
         try:
@@ -700,8 +756,13 @@ class PineconeAgent:
                 response = self.chat(messages)
                 return {"answer": response, "sources": []}
             
-            docs = self.pinecone.search_products(self.client_id, query_embedding, top_k=5)
-            print(f"[PineconeAgent] Found {len(docs)} products")
+            docs = self.pinecone.search_products(self.client_id, query_embedding, top_k=10)
+            print(f"[PineconeAgent] Found {len(docs)} raw products")
+            
+            # Filter by relevance score (threshold 0.3) and keyword matching
+            filtered_docs = self._filter_relevant_products(docs, question)
+            print(f"[PineconeAgent] After filtering: {len(filtered_docs)} relevant products")
+            docs = filtered_docs
             
             if not docs:
                 messages.append({"role": "user", "content": f"Customer asks: {question}\n\nNo matching products found. Politely let them know and ask if they'd like help finding something else."})
