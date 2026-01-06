@@ -66,9 +66,9 @@ class OpenAIAgent:
                 print(f"Warning: Could not load vector store: {e}")
     
     def _get_embeddings(self):
-        """Get embeddings model - must match training model."""
+        """Get embeddings model - must match training model (1024 dim for Pinecone)."""
         from langchain_openai import OpenAIEmbeddings
-        return OpenAIEmbeddings(model="text-embedding-3-small", api_key=self.api_key)
+        return OpenAIEmbeddings(model="text-embedding-3-small", dimensions=1024, api_key=self.api_key)
     
     def chat(self, messages: list, **kwargs) -> str:
         """Chat with OpenAI."""
@@ -638,7 +638,7 @@ class PineconeAgent:
             )
         else:
             from langchain_openai import OpenAIEmbeddings
-            return OpenAIEmbeddings(model="text-embedding-3-small", api_key=self.api_key)
+            return OpenAIEmbeddings(model="text-embedding-3-small", dimensions=1024, api_key=self.api_key)
     
     def chat(self, messages: list, **kwargs) -> str:
         """Chat with LLM."""

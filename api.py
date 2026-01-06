@@ -918,9 +918,10 @@ def _train_from_portal_products(client_id: str, products: list):
         else:
             embeddings_model = OpenAIEmbeddings(
                 model="text-embedding-3-small",
+                dimensions=1024,
                 api_key=os.getenv("OPENAI_API_KEY")
             )
-            log_msg(f"  → Using OpenAI text-embedding-3-small")
+            log_msg(f"  → Using OpenAI text-embedding-3-small (dim=1024)")
         
         texts = [doc['page_content'] for doc in documents]
         embeddings = embeddings_model.embed_documents(texts)
