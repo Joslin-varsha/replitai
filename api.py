@@ -844,10 +844,20 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"Training AI for {client_id} (Pinecone Cloud)")
         log_msg(f"{'='*60}\n")
         
-        from langchain_openai import OpenAIEmbeddings
-        from langchain_google_genai import GoogleGenerativeAIEmbeddings
-        from pinecone_storage import pinecone_storage
-        import json
+        try:
+            from langchain_openai import OpenAIEmbeddings
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
+            import json
+            log_msg(f"  → Imports loaded successfully")
+        except Exception as import_err:
+            log_msg(f"  ❌ Import error: {import_err}")
+            raise
+        
+        if not pinecone_storage or not pinecone_storage.enabled:
+            log_msg(f"  ❌ Pinecone not enabled. API_KEY set: {bool(os.getenv('PINECONE_API_KEY'))}, HOST set: {bool(os.getenv('PINECONE_HOST'))}")
+            return
+        
+        log_msg(f"  → Pinecone connected: {pinecone_storage.enabled}")
         
         log_msg(f"[1/3] Processing {len(products)} products...")
         step_start = time.time()
