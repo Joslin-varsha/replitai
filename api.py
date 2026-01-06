@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from chat_controller import ChatController
 from client_manager import get_client_from_headers, validate_client_headers, ensure_client_directory
 from gcs_storage import gcs_storage
+from pinecone_storage import pinecone_storage
 
 # Add training scripts to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'training'))
