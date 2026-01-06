@@ -199,9 +199,10 @@ async def debug_client(client_id: str):
             
             try:
                 stats = pinecone_storage.get_namespace_stats(client_id)
-                result["products_count"] = stats.get("products", 0)
-                result["company_info_count"] = stats.get("company_info", 0)
-                result["total_vectors"] = stats.get("total", 0)
+                result["products_count"] = stats.get("products_count", 0)
+                result["company_info_count"] = stats.get("company_info_count", 0)
+                result["total_vectors"] = stats.get("total_vectors", 0)
+                result["pinecone_enabled"] = stats.get("enabled", False)
             except Exception as e:
                 result["errors"].append(f"Pinecone stats error: {str(e)}")
         else:
