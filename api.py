@@ -389,6 +389,26 @@ async def list_clients():
         }
 
 
+@app.post("/clients/migrate")
+async def migrate_clients_from_json():
+    """
+    Migrate existing clients from JSON file to MySQL database.
+    One-time migration endpoint.
+    """
+    try:
+        count = client_manager.migrate_from_json("data/clients.json")
+        return {
+            "success": True,
+            "migrated": count,
+            "message": f"Migrated {count} clients from JSON to MySQL"
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e)
+        }
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
     """
