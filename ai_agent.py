@@ -688,26 +688,31 @@ class PineconeAgent:
             name = doc.get('metadata', {}).get('name', '').lower()
             content = doc.get('page_content', '').lower()
             
-            # Check for exact keyword matches in product name
-            exact_match = any(kw in name for kw in keywords)
+            # Count how many keywords match in product name
+            name_matches = sum(1 for kw in keywords if kw in name)
+            content_matches = sum(1 for kw in keywords if kw in content)
             
-            # Check for fuzzy matches (keyword in description)
-            fuzzy_match = any(kw in content for kw in keywords)
+            # Exact match: ALL keywords must be found in product name
+            exact_match = name_matches == len(keywords) and len(keywords) > 0
+            
+            # Fuzzy match: keyword in description but not all in name
+            fuzzy_match = content_matches >= 1 and not exact_match
             
             if exact_match:
                 doc['match_type'] = 'exact'
+                doc['match_count'] = name_matches
                 exact_matches.append(doc)
-                print(f"[Filter] EXACT: {name[:50]}... (score={score:.3f})")
+                print(f"[Filter] EXACT ({name_matches}/{len(keywords)} kw): {name[:50]}... (score={score:.3f})")
             elif fuzzy_match and score >= score_threshold:
                 doc['match_type'] = 'fuzzy'
                 fuzzy_matches.append(doc)
-                print(f"[Filter] FUZZY: {name[:50]}... (score={score:.3f})")
+                print(f"[Filter] FUZZY ({content_matches}/{len(keywords)} kw): {name[:50]}... (score={score:.3f})")
             elif score >= score_threshold + 0.1:  # Higher threshold for semantic-only
                 doc['match_type'] = 'semantic'
                 semantic_matches.append(doc)
                 print(f"[Filter] SEMANTIC: {name[:50]}... (score={score:.3f})")
             else:
-                print(f"[Filter] REJECTED: {name[:50]}... (score={score:.3f})")
+                print(f"[Filter] REJECTED ({name_matches} name, {content_matches} content): {name[:50]}... (score={score:.3f})")
         
         # Prioritize: exact matches (ALL), then fuzzy + semantic (max 5 combined)
         result = exact_matches  # All exact matches
