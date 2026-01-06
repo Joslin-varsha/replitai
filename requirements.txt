@@ -150,3 +150,5 @@ google-cloud-storage==2.18.0
 python-multipart
 langchain-pinecone
 pinecone
+pymysql
+sqlalchemy
