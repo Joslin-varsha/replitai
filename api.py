@@ -180,15 +180,12 @@ async def gcs_status():
 
 @app.get("/debug/{client_id}")
 async def debug_client(client_id: str):
-    """Debug endpoint to check training status for a client."""
-    import json
+    """Debug endpoint to check training status for a client (Pinecone)."""
     
     result = {
         "client_id": client_id,
-        "client_exists": False,
-        "chroma_db_exists": False,
-        "products_collection_exists": False,
-        "company_info_collection_exists": False,
+        "storage": "pinecone",
+        "pinecone_connected": False,
         "products_count": 0,
         "company_info_count": 0,
         "training_log": None,
@@ -196,57 +193,23 @@ async def debug_client(client_id: str):
     }
     
     try:
-        result["client_exists"] = True
-        result["note"] = "Client info now comes from API headers"
-        
-        # Check ChromaDB path
-        chroma_path = f"data/clients/{client_id}/chroma_db"
-        result["chroma_db_path"] = chroma_path
-        result["chroma_db_exists"] = os.path.exists(chroma_path)
-        
-        if result["chroma_db_exists"]:
-            # Try to load and count products
+        if pinecone_storage and pinecone_storage.index:
+            result["pinecone_connected"] = True
+            
             try:
-                from langchain_community.vectorstores import Chroma
-                from langchain_openai import OpenAIEmbeddings
-                
-                embeddings = OpenAIEmbeddings(api_key=os.getenv("OPENAI_API_KEY"))
-                
-                # Check products collection
-                try:
-                    products_store = Chroma(
-                        persist_directory=chroma_path,
-                        embedding_function=embeddings,
-                        collection_name="products"
-                    )
-                    # Get collection count
-                    collection = products_store._collection
-                    result["products_count"] = collection.count()
-                    result["products_collection_exists"] = result["products_count"] > 0
-                except Exception as e:
-                    result["errors"].append(f"Products collection error: {str(e)}")
-                
-                # Check company_info collection
-                try:
-                    company_store = Chroma(
-                        persist_directory=chroma_path,
-                        embedding_function=embeddings,
-                        collection_name="company_info"
-                    )
-                    collection = company_store._collection
-                    result["company_info_count"] = collection.count()
-                    result["company_info_collection_exists"] = result["company_info_count"] > 0
-                except Exception as e:
-                    result["errors"].append(f"Company info collection error: {str(e)}")
-                    
+                stats = pinecone_storage.get_namespace_stats(client_id)
+                result["products_count"] = stats.get("products", 0)
+                result["company_info_count"] = stats.get("company_info", 0)
+                result["total_vectors"] = stats.get("total", 0)
             except Exception as e:
-                result["errors"].append(f"ChromaDB load error: {str(e)}")
+                result["errors"].append(f"Pinecone stats error: {str(e)}")
+        else:
+            result["errors"].append("Pinecone not connected")
         
-        # Check training log
         log_path = f"data/clients/{client_id}/training_log.txt"
         if os.path.exists(log_path):
             with open(log_path, 'r', encoding='utf-8') as f:
-                result["training_log"] = f.read()[-2000:]  # Last 2000 chars
+                result["training_log"] = f.read()[-2000:]
         
         return result
         
