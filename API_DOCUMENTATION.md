@@ -9,6 +9,41 @@ AI-powered WhatsApp chatbot supporting 250+ clients with complete data isolation
 
 ---
 
+## Authentication Headers
+
+All APIs receive client details via HTTP headers (no database needed).
+
+### Basic Headers
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Client-ID` | Yes | Unique client identifier |
+| `X-Client-Name` | No | Business name |
+| `X-AI-Model` | No | "openai" (default) or "gemini" |
+| `X-Platform` | No | "meta" (default), "shopify", or "woocommerce" |
+
+### Platform Credential Headers
+
+**Shopify:**
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Store-URL` | Yes | https://mystore.myshopify.com |
+| `X-Access-Token` | Yes | Shopify Admin API access token (shppa_xxxxx) |
+
+**WooCommerce:**
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Store-URL` | Yes | https://mystore.com |
+| `X-Consumer-Key` | Yes | WooCommerce consumer key (ck_xxxxx) |
+| `X-Consumer-Secret` | Yes | WooCommerce consumer secret (cs_xxxxx) |
+
+**Meta Commerce:**
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Access-Token` | Yes | Meta access token |
+| `X-Catalog-ID` | Yes | Meta catalog ID |
+
+---
+
 ## 1. Health Check
 
 ```bash
@@ -120,6 +155,8 @@ GET /clients
 
 ```bash
 POST /api/sync?client_id=meta_store_1
+X-Client-ID: meta_store_1
+X-Platform: meta
 ```
 
 **Flow:**
@@ -140,28 +177,27 @@ POST /api/sync?client_id=meta_store_1
 ### Shopify Store - Train Products
 
 ```bash
-POST /train/shopify_store_1
-Content-Type: application/json
-
-{
-  "platform": "shopify"
-}
+POST /train
+X-Client-ID: shopify_store_1
+X-Platform: shopify
+X-Store-URL: https://mystore.myshopify.com
+X-Access-Token: shppa_xxxxx
 ```
 
-Products are fetched using stored credentials and trained automatically.
+Products are fetched using credentials from headers and trained automatically.
 
 ### WooCommerce Store - Train Products
 
 ```bash
-POST /train/woo_store_1
-Content-Type: application/json
-
-{
-  "platform": "woocommerce"
-}
+POST /train
+X-Client-ID: woo_store_1
+X-Platform: woocommerce
+X-Store-URL: https://mystore.com
+X-Consumer-Key: ck_xxxxx
+X-Consumer-Secret: cs_xxxxx
 ```
 
-Products are fetched using stored credentials and trained automatically.
+Products are fetched using credentials from headers and trained automatically.
 
 ---
 
@@ -205,14 +241,47 @@ file: @company_info.txt
 
 ### Send Message
 
+**Meta Commerce:**
 ```bash
 POST /chat
 Content-Type: application/json
+X-Client-ID: meta_store_1
+X-Platform: meta
 
 {
-  "client_id": "meta_store_1",
   "user_id": "whatsapp_919876543210",
   "message": "Show me t-shirts"
+}
+```
+
+**Shopify:**
+```bash
+POST /chat
+Content-Type: application/json
+X-Client-ID: shopify_store_1
+X-Platform: shopify
+X-Store-URL: https://mystore.myshopify.com
+X-Access-Token: shppa_xxxxx
+
+{
+  "user_id": "whatsapp_919876543210",
+  "message": "Track my order #1234"
+}
+```
+
+**WooCommerce:**
+```bash
+POST /chat
+Content-Type: application/json
+X-Client-ID: woo_store_1
+X-Platform: woocommerce
+X-Store-URL: https://mystore.com
+X-Consumer-Key: ck_xxxxx
+X-Consumer-Secret: cs_xxxxx
+
+{
+  "user_id": "whatsapp_919876543210",
+  "message": "What products do you have?"
 }
 ```
 
