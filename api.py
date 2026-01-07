@@ -278,23 +278,43 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
         )
 
 
-def _run_training(client_id: str, platform: str, api_url: str):
+def _run_training(client_id: str, platform: str, api_url: str, credentials: dict = None):
     """Background task: Run training without blocking API."""
     try:
-        if platform == "shopify":
-            from train_from_shopify import train_from_shopify
-            train_from_shopify(client_id, api_url)
-        elif platform == "woocommerce":
-            from train_from_woocommerce import train_from_woocommerce
-            train_from_woocommerce(client_id, api_url)
+        if platform == "shopify" and credentials:
+            # Use header-based credentials for Shopify
+            products = _fetch_shopify_products(credentials)
+            if products:
+                print(f"[TRAIN] Fetched {len(products)} products from Shopify")
+                _train_products_to_pinecone(client_id, products, "shopify")
+            else:
+                print(f"[TRAIN] No products fetched from Shopify for {client_id}")
+        elif platform == "woocommerce" and credentials:
+            # Use header-based credentials for WooCommerce
+            products = _fetch_woocommerce_products(credentials)
+            if products:
+                print(f"[TRAIN] Fetched {len(products)} products from WooCommerce")
+                _train_products_to_pinecone(client_id, products, "woocommerce")
+            else:
+                print(f"[TRAIN] No products fetched from WooCommerce for {client_id}")
         elif platform == "meta":
-            from train_from_meta import train_from_meta
+            from training.train_from_meta import train_from_meta
             train_from_meta(client_id, api_url)
         elif platform == "custom":
-            from train_from_excel import train_from_excel
+            from training.train_from_excel import train_from_excel
             train_from_excel(client_id)
+        else:
+            print(f"[TRAIN] No credentials provided for {platform}, using legacy training")
+            if platform == "shopify":
+                from training.train_from_shopify import train_from_shopify
+                train_from_shopify(client_id, api_url)
+            elif platform == "woocommerce":
+                from training.train_from_woocommerce import train_from_woocommerce
+                train_from_woocommerce(client_id, api_url)
     except Exception as e:
         print(f"❌ Background training error for {client_id}: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 @app.post("/train", response_model=TrainResponse)
@@ -323,7 +343,8 @@ async def train_client(req: Request, background_tasks: BackgroundTasks, api_url:
         
         ensure_client_directory(client_id)
         
-        background_tasks.add_task(_run_training, client_id, platform, api_url)
+        credentials = client.get("platform_credentials")
+        background_tasks.add_task(_run_training, client_id, platform, api_url, credentials)
         
         return TrainResponse(
             success=True,
@@ -406,12 +427,12 @@ def _fetch_shopify_products(credentials: dict) -> list:
 def _fetch_woocommerce_products(credentials: dict) -> list:
     """Fetch products from WooCommerce API."""
     try:
-        site_url = credentials.get("site_url")
+        site_url = credentials.get("store_url") or credentials.get("site_url")
         consumer_key = credentials.get("consumer_key")
         consumer_secret = credentials.get("consumer_secret")
         
         if not all([site_url, consumer_key, consumer_secret]):
-            print("❌ Missing WooCommerce credentials")
+            print(f"❌ Missing WooCommerce credentials: store_url={bool(site_url)}, key={bool(consumer_key)}, secret={bool(consumer_secret)}")
             return []
         
         url = f"{site_url}/wp-json/wc/v3/products"
@@ -427,6 +448,109 @@ def _fetch_woocommerce_products(credentials: dict) -> list:
     except Exception as e:
         print(f"❌ Error fetching WooCommerce products: {e}")
         return []
+
+
+def _train_products_to_pinecone(client_id: str, products: list, platform: str):
+    """Convert products to documents and train to Pinecone."""
+    try:
+        from pinecone_storage import pinecone_storage
+        from langchain_openai import OpenAIEmbeddings
+        import time
+        
+        print(f"\n{'='*60}")
+        print(f"Training {len(products)} products for {client_id} ({platform})")
+        print(f"{'='*60}")
+        
+        # Convert products to documents based on platform
+        documents = []
+        for product in products:
+            if platform == "shopify":
+                # Shopify product format
+                product_id = str(product.get("id", ""))
+                name = product.get("title", "")
+                description = product.get("body_html", "").replace("<br>", "\n").replace("</p>", "\n")
+                # Remove HTML tags
+                import re
+                description = re.sub('<[^<]+?>', '', description)
+                
+                # Get price from first variant
+                variants = product.get("variants", [])
+                price = variants[0].get("price", "0") if variants else "0"
+                currency = "USD"
+                
+                # Get image
+                images = product.get("images", [])
+                image = images[0].get("src", "") if images else ""
+                
+                availability = "in stock" if product.get("status") == "active" else "out of stock"
+                
+            elif platform == "woocommerce":
+                # WooCommerce product format
+                product_id = str(product.get("id", ""))
+                name = product.get("name", "")
+                description = product.get("description", "").replace("<br>", "\n").replace("</p>", "\n")
+                # Remove HTML tags
+                import re
+                description = re.sub('<[^<]+?>', '', description)
+                
+                price = product.get("price", "0")
+                currency = "USD"
+                
+                images = product.get("images", [])
+                image = images[0].get("src", "") if images else ""
+                
+                availability = "in stock" if product.get("stock_status") == "instock" else "out of stock"
+            else:
+                continue
+            
+            page_content = f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}\nDescription: {description[:500]}\nAvailability: {availability}"
+            
+            documents.append({
+                "page_content": page_content,
+                "metadata": {
+                    "product_id": product_id,
+                    "name": name,
+                    "price": str(price),
+                    "currency": currency,
+                    "category": "",
+                    "image": image,
+                    "source": platform
+                }
+            })
+        
+        if not documents:
+            print(f"[TRAIN] No documents created from products")
+            return
+        
+        print(f"[TRAIN] Created {len(documents)} documents")
+        
+        # Generate embeddings
+        start = time.time()
+        embeddings_model = OpenAIEmbeddings(
+            model="text-embedding-3-small",
+            dimensions=1024,
+            api_key=os.getenv("OPENAI_API_KEY")
+        )
+        
+        texts = [doc['page_content'] for doc in documents]
+        embeddings = embeddings_model.embed_documents(texts)
+        print(f"[TRAIN] Generated {len(embeddings)} embeddings ({time.time()-start:.2f}s)")
+        
+        # Clear old vectors and upsert new ones
+        pinecone_storage.delete_namespace(client_id, include_company=False)
+        success = pinecone_storage.upsert_products(client_id, documents, embeddings)
+        
+        if success:
+            print(f"[TRAIN] ✓ Uploaded {len(documents)} products to Pinecone")
+        else:
+            print(f"[TRAIN] ✗ Failed to upload to Pinecone")
+        
+        print(f"{'='*60}\n")
+        
+    except Exception as e:
+        print(f"[TRAIN] Error: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 def _fetch_meta_products(credentials: dict) -> list:
