@@ -278,7 +278,7 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
         )
 
 
-def _run_training(client_id: str, platform: str, api_url: str, credentials: dict = None):
+def _run_training(client_id: str, platform: str, api_url: str, credentials: dict = None, ai_model: str = "openai"):
     """Background task: Run training without blocking API."""
     try:
         if platform == "shopify" and credentials:
@@ -286,7 +286,7 @@ def _run_training(client_id: str, platform: str, api_url: str, credentials: dict
             products = _fetch_shopify_products(credentials)
             if products:
                 print(f"[TRAIN] Fetched {len(products)} products from Shopify")
-                _train_products_to_pinecone(client_id, products, "shopify")
+                _train_products_to_pinecone(client_id, products, "shopify", ai_model)
             else:
                 print(f"[TRAIN] No products fetched from Shopify for {client_id}")
         elif platform == "woocommerce" and credentials:
@@ -294,7 +294,7 @@ def _run_training(client_id: str, platform: str, api_url: str, credentials: dict
             products = _fetch_woocommerce_products(credentials)
             if products:
                 print(f"[TRAIN] Fetched {len(products)} products from WooCommerce")
-                _train_products_to_pinecone(client_id, products, "woocommerce")
+                _train_products_to_pinecone(client_id, products, "woocommerce", ai_model)
             else:
                 print(f"[TRAIN] No products fetched from WooCommerce for {client_id}")
         elif platform == "meta":
@@ -344,7 +344,8 @@ async def train_client(req: Request, background_tasks: BackgroundTasks, api_url:
         ensure_client_directory(client_id)
         
         credentials = client.get("platform_credentials")
-        background_tasks.add_task(_run_training, client_id, platform, api_url, credentials)
+        ai_model = client.get("ai_model", "openai")
+        background_tasks.add_task(_run_training, client_id, platform, api_url, credentials, ai_model)
         
         return TrainResponse(
             success=True,
@@ -450,15 +451,15 @@ def _fetch_woocommerce_products(credentials: dict) -> list:
         return []
 
 
-def _train_products_to_pinecone(client_id: str, products: list, platform: str):
+def _train_products_to_pinecone(client_id: str, products: list, platform: str, ai_model: str = "openai"):
     """Convert products to documents and train to Pinecone."""
     try:
         from pinecone_storage import pinecone_storage
-        from langchain_openai import OpenAIEmbeddings
         import time
         
         print(f"\n{'='*60}")
         print(f"Training {len(products)} products for {client_id} ({platform})")
+        print(f"AI Model: {ai_model}")
         print(f"{'='*60}")
         
         # Convert products to documents based on platform
@@ -524,13 +525,23 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str):
         
         print(f"[TRAIN] Created {len(documents)} documents")
         
-        # Generate embeddings
+        # Generate embeddings based on AI model
         start = time.time()
-        embeddings_model = OpenAIEmbeddings(
-            model="text-embedding-3-small",
-            dimensions=1024,
-            api_key=os.getenv("OPENAI_API_KEY")
-        )
+        if ai_model == "gemini":
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
+            embeddings_model = GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",
+                google_api_key=os.getenv("GEMINI_API_KEY")
+            )
+            print(f"[TRAIN] Using Gemini embeddings")
+        else:
+            from langchain_openai import OpenAIEmbeddings
+            embeddings_model = OpenAIEmbeddings(
+                model="text-embedding-3-small",
+                dimensions=1024,
+                api_key=os.getenv("OPENAI_API_KEY")
+            )
+            print(f"[TRAIN] Using OpenAI embeddings (dim=1024)")
         
         texts = [doc['page_content'] for doc in documents]
         embeddings = embeddings_model.embed_documents(texts)
