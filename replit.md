@@ -20,6 +20,7 @@ AI-powered WhatsApp chatbot SaaS for 250+ clients with complete data isolation. 
 
 All APIs receive client details via HTTP headers (no database needed):
 
+### Basic Headers
 | Header | Required | Description |
 |--------|----------|-------------|
 | `X-Client-ID` | Yes | Unique client identifier |
@@ -27,7 +28,30 @@ All APIs receive client details via HTTP headers (no database needed):
 | `X-AI-Model` | No | "openai" (default) or "gemini" |
 | `X-Platform` | No | "meta" (default), "shopify", or "woocommerce" |
 
-### Example API Call:
+### Platform Credential Headers
+
+**Shopify:**
+| Header | Description |
+|--------|-------------|
+| `X-Store-URL` | https://mystore.myshopify.com |
+| `X-Access-Token` | shppa_xxxxx |
+
+**WooCommerce:**
+| Header | Description |
+|--------|-------------|
+| `X-Store-URL` | https://mystore.com |
+| `X-Consumer-Key` | ck_xxxxx |
+| `X-Consumer-Secret` | cs_xxxxx |
+
+**Meta Commerce:**
+| Header | Description |
+|--------|-------------|
+| `X-Access-Token` | Meta access token |
+| `X-Catalog-ID` | Meta catalog ID |
+
+### Example API Calls:
+
+**Meta (default):**
 ```
 POST /chat
 Headers:
@@ -35,6 +59,27 @@ Headers:
   X-Client-Name: Test Store
 Body:
   {"user_id": "+1234567890", "message": "Hello"}
+```
+
+**Shopify:**
+```
+POST /train
+Headers:
+  X-Client-ID: shopify_store_1
+  X-Platform: shopify
+  X-Store-URL: https://mystore.myshopify.com
+  X-Access-Token: shppa_xxxxx
+```
+
+**WooCommerce:**
+```
+POST /train
+Headers:
+  X-Client-ID: woo_store_1
+  X-Platform: woocommerce
+  X-Store-URL: https://mystore.com
+  X-Consumer-Key: ck_xxxxx
+  X-Consumer-Secret: cs_xxxxx
 ```
 
 ## Storage Architecture (Pinecone Cloud)
