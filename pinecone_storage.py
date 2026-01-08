@@ -26,15 +26,16 @@ class PineconeStorage:
                 print(f"[Pinecone] Failed to connect: {e}")
                 self.enabled = False
     
-    def upsert_products(self, client_id: str, documents: List[Dict[str, Any]], embeddings: List[List[float]]) -> bool:
+    def upsert_products(self, client_id: str, documents: List[Dict[str, Any]], embeddings: List[List[float]], batch_size: int = 100) -> bool:
         """
-        Upsert product embeddings to Pinecone.
+        Upsert product embeddings to Pinecone in batches for speed.
         Each client gets their own namespace for isolation.
         
         Args:
             client_id: Client identifier (used as namespace)
             documents: List of document dicts with 'page_content' and 'metadata'
             embeddings: List of embedding vectors
+            batch_size: Number of vectors per batch (default 100)
         
         Returns:
             True if successful, False otherwise
@@ -61,8 +62,15 @@ class PineconeStorage:
                     }
                 })
             
-            self.index.upsert(vectors=vectors, namespace=client_id)
-            print(f"[Pinecone] Upserted {len(vectors)} products to namespace '{client_id}'")
+            total_batches = (len(vectors) + batch_size - 1) // batch_size
+            for i in range(0, len(vectors), batch_size):
+                batch = vectors[i:i + batch_size]
+                self.index.upsert(vectors=batch, namespace=client_id)
+                batch_num = (i // batch_size) + 1
+                if total_batches > 1:
+                    print(f"[Pinecone] Batch {batch_num}/{total_batches}: {len(batch)} vectors")
+            
+            print(f"[Pinecone] ✓ Upserted {len(vectors)} products to namespace '{client_id}'")
             return True
             
         except Exception as e:

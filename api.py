@@ -401,7 +401,7 @@ async def get_products(req: Request):
 
 
 def _fetch_shopify_products(credentials: dict) -> list:
-    """Fetch products from Shopify API."""
+    """Fetch ALL products from Shopify API with pagination."""
     try:
         store_url = credentials.get("store_url")
         access_token = credentials.get("access_token")
@@ -410,27 +410,55 @@ def _fetch_shopify_products(credentials: dict) -> list:
             print("❌ Missing Shopify credentials")
             return []
         
-        # Extract store name from URL
-        store_name = store_url.replace("https://", "").replace(".myshopify.com", "")
-        
+        store_name = store_url.replace("https://", "").replace(".myshopify.com", "").replace("/", "")
         headers = {"X-Shopify-Access-Token": access_token}
-        url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
+        base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
         
-        response = requests.get(url, headers=headers, timeout=10)
+        all_products = []
+        page_info = None
+        page = 1
         
-        if response.status_code == 200:
+        while True:
+            if page_info:
+                url = f"{base_url}?limit=250&page_info={page_info}"
+            else:
+                url = f"{base_url}?limit=250"
+            
+            response = requests.get(url, headers=headers, timeout=30)
+            
+            if response.status_code != 200:
+                print(f"❌ Shopify error {response.status_code}: {response.text[:200]}")
+                break
+            
             data = response.json()
-            return data.get("products", [])
-        else:
-            print(f"❌ Shopify error {response.status_code}: {response.text[:200]}")
-            return []
+            products = data.get("products", [])
+            all_products.extend(products)
+            print(f"[Shopify] Page {page}: {len(products)} products (total: {len(all_products)})")
+            
+            if len(products) < 250:
+                break
+            
+            link_header = response.headers.get("Link", "")
+            if 'rel="next"' in link_header:
+                import re
+                match = re.search(r'page_info=([^>&]+)', link_header)
+                if match:
+                    page_info = match.group(1)
+                    page += 1
+                else:
+                    break
+            else:
+                break
+        
+        print(f"[Shopify] Total: {len(all_products)} products fetched")
+        return all_products
     except Exception as e:
         print(f"❌ Error fetching Shopify products: {e}")
         return []
 
 
 def _fetch_woocommerce_products(credentials: dict) -> list:
-    """Fetch products from WooCommerce API."""
+    """Fetch ALL products from WooCommerce API with pagination."""
     try:
         site_url = credentials.get("store_url") or credentials.get("site_url")
         consumer_key = credentials.get("consumer_key")
@@ -440,16 +468,35 @@ def _fetch_woocommerce_products(credentials: dict) -> list:
             print(f"❌ Missing WooCommerce credentials: store_url={bool(site_url)}, key={bool(consumer_key)}, secret={bool(consumer_secret)}")
             return []
         
-        url = f"{site_url}/wp-json/wc/v3/products"
+        base_url = f"{site_url}/wp-json/wc/v3/products"
         auth = (consumer_key, consumer_secret)
         
-        response = requests.get(url, auth=auth, timeout=10)
+        all_products = []
+        page = 1
+        per_page = 100
         
-        if response.status_code == 200:
-            return response.json()
-        else:
-            print(f"❌ WooCommerce error {response.status_code}: {response.text[:200]}")
-            return []
+        while True:
+            url = f"{base_url}?page={page}&per_page={per_page}"
+            response = requests.get(url, auth=auth, timeout=30)
+            
+            if response.status_code != 200:
+                print(f"❌ WooCommerce error {response.status_code}: {response.text[:200]}")
+                break
+            
+            products = response.json()
+            if not products:
+                break
+                
+            all_products.extend(products)
+            print(f"[WooCommerce] Page {page}: {len(products)} products (total: {len(all_products)})")
+            
+            if len(products) < per_page:
+                break
+            
+            page += 1
+        
+        print(f"[WooCommerce] Total: {len(all_products)} products fetched")
+        return all_products
     except Exception as e:
         print(f"❌ Error fetching WooCommerce products: {e}")
         return []
