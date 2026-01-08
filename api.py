@@ -538,7 +538,7 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 price = first_variant.get("price", "0")
                 compare_at_price = first_variant.get("compare_at_price", "")
                 sku = first_variant.get("sku", "")
-                inventory_quantity = first_variant.get("inventory_quantity", 0)
+                inventory_quantity = first_variant.get("inventory_quantity") or 0
                 currency = "USD"
                 
                 vendor = product.get("vendor", "")
@@ -552,8 +552,12 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 url = f"https://{store_name}.myshopify.com/products/{handle}" if handle and store_name else ""
                 
                 status = product.get("status", "active")
-                availability = "in stock" if status == "active" and inventory_quantity > 0 else "out of stock"
-                on_sale = bool(compare_at_price and float(compare_at_price or 0) > float(price or 0))
+                try:
+                    availability = "in stock" if status == "active" and int(inventory_quantity or 0) > 0 else "out of stock"
+                    on_sale = bool(compare_at_price and float(compare_at_price or 0) > float(price or 0))
+                except (ValueError, TypeError):
+                    availability = "in stock" if status == "active" else "out of stock"
+                    on_sale = False
                 
             elif platform == "woocommerce":
                 # WooCommerce product format - extract all useful fields
@@ -583,11 +587,9 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 url = product.get("permalink", "")
                 
                 stock_status = product.get("stock_status", "instock")
-                inventory_quantity = product.get("stock_quantity", 0) or 0
+                inventory_quantity = product.get("stock_quantity") or 0
                 availability = "in stock" if stock_status == "instock" else "out of stock"
-                on_sale = product.get("on_sale", False)
-                
-                average_rating = product.get("average_rating", "")
+                on_sale = product.get("on_sale", False) or False
             else:
                 continue
             
