@@ -190,7 +190,8 @@ async def debug_client(client_id: str):
         "products_count": 0,
         "company_info_count": 0,
         "training_log": None,
-        "errors": []
+        "errors": [],
+        "all_namespaces": {}
     }
     
     try:
@@ -198,11 +199,14 @@ async def debug_client(client_id: str):
             result["pinecone_connected"] = True
             
             try:
-                stats = pinecone_storage.get_namespace_stats(client_id)
-                result["products_count"] = stats.get("products_count", 0)
-                result["company_info_count"] = stats.get("company_info_count", 0)
-                result["total_vectors"] = stats.get("total_vectors", 0)
-                result["pinecone_enabled"] = stats.get("enabled", False)
+                index_stats = pinecone_storage.index.describe_index_stats()
+                all_namespaces = index_stats.get('namespaces', {})
+                result["all_namespaces"] = {k: v.get('vector_count', 0) for k, v in all_namespaces.items()}
+                result["total_vectors"] = index_stats.get('total_vector_count', 0)
+                
+                result["products_count"] = all_namespaces.get(client_id, {}).get('vector_count', 0)
+                result["company_info_count"] = all_namespaces.get(f"{client_id}_company", {}).get('vector_count', 0)
+                result["pinecone_enabled"] = True
             except Exception as e:
                 result["errors"].append(f"Pinecone stats error: {str(e)}")
         else:
