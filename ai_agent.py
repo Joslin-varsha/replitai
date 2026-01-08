@@ -674,10 +674,18 @@ class PineconeAgent:
         import re
         
         query_lower = query.lower()
+        stop_words = {'you', 'have', 'the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'are', 'any', 'your',
+                      'show', 'products', 'product', 'items', 'item', 'all', 'list', 'give', 'tell', 'want', 'need', 'looking',
+                      'see', 'display', 'available', 'got', 'sell', 'selling', 'offer', 'buy', 'get', 'some', 'please', 'could'}
         keywords = [w for w in re.findall(r'\b\w+\b', query_lower) 
-                   if len(w) > 2 and w not in {'you', 'have', 'the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'are', 'any', 'your'}]
+                   if len(w) > 2 and w not in stop_words]
         
         print(f"[Filter] Query keywords: {keywords}")
+        
+        # If no meaningful keywords, return top results by score (browsing mode)
+        if not keywords:
+            print(f"[Filter] No specific keywords - returning top {min(5, len(docs))} products by score")
+            return sorted(docs, key=lambda x: x.get('score', 0), reverse=True)[:5]
         
         exact_matches = []
         fuzzy_matches = []
