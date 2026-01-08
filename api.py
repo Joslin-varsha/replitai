@@ -285,6 +285,12 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
 def _run_training(client_id: str, platform: str, api_url: str, credentials: dict = None, ai_model: str = "openai"):
     """Background task: Run training without blocking API."""
     try:
+        print(f"\n[TRAIN] Starting training for {client_id}")
+        print(f"[TRAIN] Platform: {platform}, AI Model: {ai_model}")
+        print(f"[TRAIN] Credentials provided: {bool(credentials)}")
+        if credentials:
+            print(f"[TRAIN] Credential keys: {list(credentials.keys())}")
+        
         if platform == "shopify" and credentials:
             # Use header-based credentials for Shopify
             products = _fetch_shopify_products(credentials)
