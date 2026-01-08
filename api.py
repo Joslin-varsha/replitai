@@ -432,6 +432,8 @@ def _fetch_shopify_products(credentials: dict) -> list:
             
             data = response.json()
             products = data.get("products", [])
+            for p in products:
+                p['_store_name'] = store_name
             all_products.extend(products)
             print(f"[Shopify] Page {page}: {len(products)} products (total: {len(all_products)})")
             
@@ -516,23 +518,23 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
         # Convert products to documents based on platform
         documents = []
         for product in products:
+            import re
             if platform == "shopify":
                 # Shopify product format
                 product_id = str(product.get("id", ""))
                 name = product.get("title", "")
+                handle = product.get("handle", "")
                 description = product.get("body_html", "").replace("<br>", "\n").replace("</p>", "\n")
-                # Remove HTML tags
-                import re
                 description = re.sub('<[^<]+?>', '', description)
                 
-                # Get price from first variant
                 variants = product.get("variants", [])
                 price = variants[0].get("price", "0") if variants else "0"
                 currency = "USD"
                 
-                # Get image
                 images = product.get("images", [])
                 image = images[0].get("src", "") if images else ""
+                
+                url = f"https://{product.get('_store_name', '')}.myshopify.com/products/{handle}" if handle else ""
                 
                 availability = "in stock" if product.get("status") == "active" else "out of stock"
                 
@@ -541,8 +543,6 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 product_id = str(product.get("id", ""))
                 name = product.get("name", "")
                 description = product.get("description", "").replace("<br>", "\n").replace("</p>", "\n")
-                # Remove HTML tags
-                import re
                 description = re.sub('<[^<]+?>', '', description)
                 
                 price = product.get("price", "0")
@@ -550,6 +550,8 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 
                 images = product.get("images", [])
                 image = images[0].get("src", "") if images else ""
+                
+                url = product.get("permalink", "")
                 
                 availability = "in stock" if product.get("stock_status") == "instock" else "out of stock"
             else:
@@ -566,6 +568,7 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                     "currency": currency,
                     "category": "",
                     "image": image,
+                    "url": url,
                     "source": platform
                 }
             })

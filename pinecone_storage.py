@@ -58,6 +58,8 @@ class PineconeStorage:
                         'price': str(doc.get('metadata', {}).get('price', '')),
                         'currency': doc.get('metadata', {}).get('currency', ''),
                         'category': doc.get('metadata', {}).get('category', ''),
+                        'image': doc.get('metadata', {}).get('image', ''),
+                        'url': doc.get('metadata', {}).get('url', ''),
                         'source': doc.get('metadata', {}).get('source', 'portal'),
                     }
                 })

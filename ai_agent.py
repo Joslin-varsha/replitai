@@ -802,6 +802,8 @@ Based on the products above, give a helpful, conversational response in 2-3 sent
                     if image_url.startswith('http://'):
                         image_url = image_url.replace('http://', 'https://', 1)
                     source['image'] = image_url
+                if meta.get('url'):
+                    source['url'] = meta['url']
                 if source.get('product'):
                     sources.append(source)
             
