@@ -520,44 +520,86 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
         for product in products:
             import re
             if platform == "shopify":
-                # Shopify product format
+                # Shopify product format - extract all useful fields
                 product_id = str(product.get("id", ""))
                 name = product.get("title", "")
                 handle = product.get("handle", "")
                 description = product.get("body_html", "").replace("<br>", "\n").replace("</p>", "\n")
-                description = re.sub('<[^<]+?>', '', description)
+                description = re.sub('<[^<]+?>', '', description).strip()
                 
                 variants = product.get("variants", [])
-                price = variants[0].get("price", "0") if variants else "0"
+                first_variant = variants[0] if variants else {}
+                price = first_variant.get("price", "0")
+                compare_at_price = first_variant.get("compare_at_price", "")
+                sku = first_variant.get("sku", "")
+                inventory_quantity = first_variant.get("inventory_quantity", 0)
                 currency = "USD"
+                
+                vendor = product.get("vendor", "")
+                product_type = product.get("product_type", "")
+                tags = product.get("tags", "")
                 
                 images = product.get("images", [])
                 image = images[0].get("src", "") if images else ""
                 
-                url = f"https://{product.get('_store_name', '')}.myshopify.com/products/{handle}" if handle else ""
+                store_name = product.get('_store_name', '')
+                url = f"https://{store_name}.myshopify.com/products/{handle}" if handle and store_name else ""
                 
-                availability = "in stock" if product.get("status") == "active" else "out of stock"
+                status = product.get("status", "active")
+                availability = "in stock" if status == "active" and inventory_quantity > 0 else "out of stock"
+                on_sale = bool(compare_at_price and float(compare_at_price or 0) > float(price or 0))
                 
             elif platform == "woocommerce":
-                # WooCommerce product format
+                # WooCommerce product format - extract all useful fields
                 product_id = str(product.get("id", ""))
                 name = product.get("name", "")
                 description = product.get("description", "").replace("<br>", "\n").replace("</p>", "\n")
-                description = re.sub('<[^<]+?>', '', description)
+                description = re.sub('<[^<]+?>', '', description).strip()
+                short_desc = product.get("short_description", "")
+                short_desc = re.sub('<[^<]+?>', '', short_desc).strip()
                 
                 price = product.get("price", "0")
+                regular_price = product.get("regular_price", "")
+                sale_price = product.get("sale_price", "")
+                compare_at_price = regular_price if sale_price else ""
+                sku = product.get("sku", "")
                 currency = "USD"
+                
+                categories = product.get("categories", [])
+                product_type = categories[0].get("name", "") if categories else ""
+                tags_list = product.get("tags", [])
+                tags = ", ".join([t.get("name", "") for t in tags_list])
+                vendor = ""
                 
                 images = product.get("images", [])
                 image = images[0].get("src", "") if images else ""
                 
                 url = product.get("permalink", "")
                 
-                availability = "in stock" if product.get("stock_status") == "instock" else "out of stock"
+                stock_status = product.get("stock_status", "instock")
+                inventory_quantity = product.get("stock_quantity", 0) or 0
+                availability = "in stock" if stock_status == "instock" else "out of stock"
+                on_sale = product.get("on_sale", False)
+                
+                average_rating = product.get("average_rating", "")
             else:
                 continue
             
-            page_content = f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}\nDescription: {description[:500]}\nAvailability: {availability}"
+            # Build comprehensive page content for better search
+            page_content = f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}"
+            if compare_at_price:
+                page_content += f"\nOriginal Price: {currency} {compare_at_price}"
+            if product_type:
+                page_content += f"\nCategory: {product_type}"
+            if vendor:
+                page_content += f"\nBrand: {vendor}"
+            if tags:
+                page_content += f"\nTags: {tags}"
+            if description:
+                page_content += f"\nDescription: {description[:500]}"
+            page_content += f"\nAvailability: {availability}"
+            if on_sale:
+                page_content += "\nOn Sale: Yes"
             
             documents.append({
                 "page_content": page_content,
@@ -565,10 +607,16 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                     "product_id": product_id,
                     "name": name,
                     "price": str(price),
+                    "compare_at_price": str(compare_at_price) if compare_at_price else "",
                     "currency": currency,
-                    "category": "",
+                    "sku": sku,
+                    "category": product_type,
+                    "vendor": vendor,
+                    "tags": tags,
                     "image": image,
                     "url": url,
+                    "availability": availability,
+                    "on_sale": "true" if on_sale else "false",
                     "source": platform
                 }
             })

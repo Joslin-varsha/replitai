@@ -796,7 +796,16 @@ Based on the products above, give a helpful, conversational response in 2-3 sent
                     'product': meta.get('name', ''),
                     'product_id': meta.get('product_id', ''),
                     'price': meta.get('price', ''),
+                    'currency': meta.get('currency', 'USD'),
                 }
+                if meta.get('compare_at_price'):
+                    source['compare_at_price'] = meta['compare_at_price']
+                if meta.get('sku'):
+                    source['sku'] = meta['sku']
+                if meta.get('category'):
+                    source['category'] = meta['category']
+                if meta.get('vendor'):
+                    source['vendor'] = meta['vendor']
                 if meta.get('image'):
                     image_url = meta['image']
                     if image_url.startswith('http://'):
@@ -804,6 +813,10 @@ Based on the products above, give a helpful, conversational response in 2-3 sent
                     source['image'] = image_url
                 if meta.get('url'):
                     source['url'] = meta['url']
+                if meta.get('availability'):
+                    source['availability'] = meta['availability']
+                if meta.get('on_sale') == 'true':
+                    source['on_sale'] = True
                 if source.get('product'):
                     sources.append(source)
             

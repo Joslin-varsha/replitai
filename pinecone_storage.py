@@ -48,19 +48,26 @@ class PineconeStorage:
             vectors = []
             for i, (doc, embedding) in enumerate(zip(documents, embeddings)):
                 product_id = doc.get('metadata', {}).get('product_id', f'product_{i}')
+                meta = doc.get('metadata', {})
                 vectors.append({
                     'id': str(product_id),
                     'values': embedding,
                     'metadata': {
                         'page_content': doc.get('page_content', ''),
                         'product_id': str(product_id),
-                        'name': doc.get('metadata', {}).get('name', ''),
-                        'price': str(doc.get('metadata', {}).get('price', '')),
-                        'currency': doc.get('metadata', {}).get('currency', ''),
-                        'category': doc.get('metadata', {}).get('category', ''),
-                        'image': doc.get('metadata', {}).get('image', ''),
-                        'url': doc.get('metadata', {}).get('url', ''),
-                        'source': doc.get('metadata', {}).get('source', 'portal'),
+                        'name': meta.get('name', ''),
+                        'price': str(meta.get('price', '')),
+                        'compare_at_price': str(meta.get('compare_at_price', '')),
+                        'currency': meta.get('currency', ''),
+                        'sku': meta.get('sku', ''),
+                        'category': meta.get('category', ''),
+                        'vendor': meta.get('vendor', ''),
+                        'tags': meta.get('tags', ''),
+                        'image': meta.get('image', ''),
+                        'url': meta.get('url', ''),
+                        'availability': meta.get('availability', ''),
+                        'on_sale': meta.get('on_sale', 'false'),
+                        'source': meta.get('source', 'portal'),
                     }
                 })
             
