@@ -612,20 +612,20 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
             documents.append({
                 "page_content": page_content,
                 "metadata": {
-                    "product_id": product_id,
-                    "name": name,
-                    "price": str(price),
+                    "product_id": str(product_id or ""),
+                    "name": str(name or ""),
+                    "price": str(price or "0"),
                     "compare_at_price": str(compare_at_price) if compare_at_price else "",
-                    "currency": currency,
-                    "sku": sku,
-                    "category": product_type,
-                    "vendor": vendor,
-                    "tags": tags,
-                    "image": image,
-                    "url": url,
-                    "availability": availability,
+                    "currency": str(currency or "USD"),
+                    "sku": str(sku or ""),
+                    "category": str(product_type or ""),
+                    "vendor": str(vendor or ""),
+                    "tags": str(tags or ""),
+                    "image": str(image or ""),
+                    "url": str(url or ""),
+                    "availability": str(availability or ""),
                     "on_sale": "true" if on_sale else "false",
-                    "source": platform
+                    "source": str(platform or "")
                 }
             })
         
