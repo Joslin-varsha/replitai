@@ -20,9 +20,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from langchain_openai import OpenAIEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from langchain_community.vectorstores import Chroma
+from ecommerce_adapter import WooCommerceAdapter
 from client_manager import ClientManager
 from dotenv import load_dotenv
 
@@ -217,52 +215,22 @@ def train_from_woocommerce(client_id: str, api_url: str = None):
     documents = products_to_documents(products)
     print(f"  ✓ Created {len(documents)} documents")
     
-    print(f"\n[4/4] Creating embeddings and training vector store...")
-    
-    embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
+    print(f"\n[4/4] Creating embeddings and training Pinecone store...")
     
     try:
-        if embedding_model == "gemini":
-            embeddings = GoogleGenerativeAIEmbeddings(
-                model="models/embedding-001",
-                google_api_key=os.getenv("GEMINI_API_KEY")
-            )
+        from pinecone_storage import pinecone_storage
+        
+        # Prepare docs for upsert
+        success = pinecone_storage.upsert_products(client_id, documents)
+        
+        if success:
+            print(f"  ✓ Training complete!")
+            print(f"  ✓ Product data synced to Pinecone namespace: {client_id}")
+            print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
         else:
-            embeddings = OpenAIEmbeddings(
-                model="text-embedding-3-small",
-                api_key=os.getenv("OPENAI_API_KEY")
-            )
-        
-        vector_store_path = f"data/clients/{client_id}/chroma_db"
-        
-        import shutil
-        if os.path.exists(vector_store_path):
-            shutil.rmtree(vector_store_path)
-        os.makedirs(vector_store_path, exist_ok=True)
-        
-        vector_store = Chroma.from_documents(
-            documents=documents,
-            embedding=embeddings,
-            persist_directory=vector_store_path,
-            collection_name="products"
-        )
-        
-        vector_store.persist()
-        
-        print(f"  ✓ Training complete!")
-        print(f"  ✓ Vector store saved to: {vector_store_path}")
-        print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
-        
-        try:
-            from gcs_storage import gcs_storage
-            if gcs_storage.use_gcs:
-                print(f"\n[ASYNC] Starting background GCS upload...")
-                gcs_storage.sync_to_gcs_async(client_id)
-                print(f"  ✓ Training finished! GCS upload continues in background.")
-        except Exception as e:
-            print(f"  ⚠️ GCS sync skipped: {e}")
-        
-        return True
+            print(f"  ❌ Pinecone upsert failed")
+            
+        return success
         
     except Exception as e:
         print(f"  ❌ Error training vector store: {e}")

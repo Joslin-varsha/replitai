@@ -39,9 +39,15 @@ README.md
 docs/
 
 # Testing
+scratch/
 tests/
 .pytest_cache/
 .coverage
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
 
 # Node
 node_modules/

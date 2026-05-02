@@ -11,7 +11,7 @@ from typing import Dict, Optional, Any
 class ClientConfig:
     """Manages client configurations."""
     
-    def __init__(self, config_path: str = "data/client_configs.json"):
+    def __init__(self, config_path: str = "data/clients_configs.json"):
         """Initialize client config manager."""
         self.config_path = config_path
         self.configs = self._load_configs()

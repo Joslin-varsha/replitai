@@ -45,11 +45,12 @@ class EcommerceAdapter(ABC):
 class ShopifyAdapter(EcommerceAdapter):
     """Shopify API adapter."""
     
-    def __init__(self, store_name: str, api_key: str, api_secret: str):
+    def __init__(self, store_name: str, api_key: str, api_secret: str, website_url: str = None):
         """Initialize Shopify adapter."""
         self.store_name = store_name
         self.api_key = api_key
         self.api_secret = api_secret
+        self.website_url = website_url
         
         if not store_name or not api_key:
             print(f"[SHOPIFY ADAPTER ERROR] Missing credentials: store_name={store_name}, api_key={'set' if api_key else 'missing'}")
@@ -57,7 +58,8 @@ class ShopifyAdapter(EcommerceAdapter):
         self.base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01" if store_name else None
         self.headers = {
             "X-Shopify-Access-Token": api_key or "",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "User-Agent": "Shopify-Python-API-Client/3.0.0"
         }
     
     def get_order(self, order_id: str) -> Optional[Dict]:
@@ -66,6 +68,17 @@ class ShopifyAdapter(EcommerceAdapter):
             if not self.base_url or not self.api_key:
                 return None
             
+            # If it's a short order ID (typical user-facing number), search by name first
+            if len(str(order_id)) < 11:
+                search_url = f"{self.base_url}/orders.json?name={order_id}"
+                print(f"\n[SHOPIFY API] GET {search_url}")
+                search_response = requests.get(search_url, headers=self.headers, timeout=10)
+                if search_response.status_code == 200:
+                    orders = search_response.json().get("orders", [])
+                    if orders:
+                        return self._normalize_order(orders[0])
+            
+            # Direct ID lookup fallback
             url = f"{self.base_url}/orders/{order_id}.json"
             print(f"\n[SHOPIFY API] GET {url}")
             api_key_preview = f"{self.api_key[:15]}..." if self.api_key and len(self.api_key) > 15 else "***"
@@ -76,11 +89,6 @@ class ShopifyAdapter(EcommerceAdapter):
                 headers=self.headers,
                 timeout=10
             )
-            
-            print(f"[SHOPIFY API] Status: {response.status_code}")
-            print(f"[SHOPIFY API] Full Response:")
-            print(response.text)
-            print()
             
             if response.status_code == 200:
                 order = response.json()["order"]
@@ -112,8 +120,13 @@ class ShopifyAdapter(EcommerceAdapter):
             return []
     
     def get_product(self, product_id: str) -> Optional[Dict]:
-        """Get product from Shopify."""
+        """Get product from Shopify (handles both Product and Variant IDs)."""
         try:
+            if not self.base_url or not self.api_key:
+                print(f"[SHOPIFY ADAPTER] Cannot get product {product_id}: Missing base_url or API key.")
+                return None
+            
+            # 1. Try fetching as a product
             response = requests.get(
                 f"{self.base_url}/products/{product_id}.json",
                 headers=self.headers,
@@ -121,10 +134,40 @@ class ShopifyAdapter(EcommerceAdapter):
             )
             if response.status_code == 200:
                 product = response.json()["product"]
+                print(f"[SHOPIFY API] Found Product: {product.get('title')} (ID: {product_id})")
                 return self._normalize_product(product)
+            
+            # 2. If not found, try fetching as a variant
+            print(f"[SHOPIFY API] Product {product_id} not found. Trying Variant endpoint...")
+            variant_response = requests.get(
+                f"{self.base_url}/variants/{product_id}.json",
+                headers=self.headers,
+                timeout=10
+            )
+            
+            if variant_response.status_code == 200:
+                variant = variant_response.json()["variant"]
+                # For a standalone variant, we need the parent product for the title/handle
+                parent_id = variant.get("product_id")
+                print(f"[SHOPIFY API] Found Variant! Parent Product ID: {parent_id}")
+                
+                # Fetch parent product to get full details
+                parent_response = requests.get(
+                    f"{self.base_url}/products/{parent_id}.json",
+                    headers=self.headers,
+                    timeout=10
+                )
+                
+                if parent_response.status_code == 200:
+                    product = parent_response.json()["product"]
+                    # Override variants list to only include THIS variant for specific stock check
+                    product["variants"] = [variant]
+                    return self._normalize_product(product)
+            
+            print(f"[SHOPIFY API ERROR] ID {product_id} not found as Product or Variant.")
             return None
         except Exception as e:
-            print(f"Error getting product: {e}")
+            print(f"Error getting product/variant: {e}")
             return None
     
     def track_shipment(self, order_id: str) -> Optional[Dict]:
@@ -217,6 +260,7 @@ class ShopifyAdapter(EcommerceAdapter):
             "total": order.get("total_price"),
             "currency": order.get("currency"),
             "created_at": order.get("created_at"),
+            "order_url": order.get("order_status_url") or self.website_url or f"https://{self.store_name}.myshopify.com/account",
             "items": [
                 {
                     "name": item.get("name"),
@@ -229,16 +273,64 @@ class ShopifyAdapter(EcommerceAdapter):
         }
     
     def _normalize_product(self, product: Dict) -> Dict:
-        """Normalize Shopify product to common format."""
-        variant = product.get("variants", [{}])[0]
+        """Normalize Shopify product to common format with multi-variant stock check."""
+        variants = product.get("variants", [])
+        
+        # Determine overall stock status (In stock if ANY variant is in stock)
+        in_stock = False
+        total_quantity = 0
+        has_tracked_inventory = False
+        
+        variants_summary_list = []
+        
+        for variant in variants:
+            # A variant is in stock if:
+            # 1. It's not managed by Shopify (infinite stock)
+            # 2. Inventory is managed and quantity > 0
+            # 3. Inventory is managed, quantity <= 0, but policy is "continue"
+            
+            mgmt = variant.get("inventory_management")
+            qty = variant.get("inventory_quantity")
+            policy = variant.get("inventory_policy")
+            
+            variant_in_stock = (
+                mgmt is None or 
+                (qty is not None and int(qty) > 0) or 
+                policy == "continue"
+            )
+            
+            if variant_in_stock:
+                in_stock = True
+            
+            if mgmt == "shopify" and qty is not None:
+                total_quantity += int(qty)
+                has_tracked_inventory = True
+                
+            v_title = variant.get("title", "")
+            if v_title and v_title.lower() != "default title":
+                stock_str = f"In Stock: {qty}" if variant_in_stock and qty is not None else ("In Stock" if variant_in_stock else "Out of Stock")
+                variants_summary_list.append(f"{v_title} ({stock_str})")
+        
+        # Use first variant for primary price/image
+        primary_variant = variants[0] if variants else {}
+        
+        handle = product.get("handle")
+        url = None
+        if handle and self.store_name:
+            url = f"https://{self.store_name}.myshopify.com/products/{handle}"
+            
         return {
             "id": str(product["id"]),
             "title": product.get("title"),
             "description": product.get("body_html", "").replace("<p>", "").replace("</p>", ""),
-            "price": variant.get("price"),
+            "price": primary_variant.get("price"),
             "currency": "USD",
-            "in_stock": variant.get("inventory_quantity", 0) > 0,
-            "image_url": product.get("image", {}).get("src") if product.get("image") else None
+            "in_stock": in_stock,
+            "stock_quantity": total_quantity if has_tracked_inventory else None,
+            "image_url": product.get("image", {}).get("src") if product.get("image") else None,
+            "variants_count": len(variants),
+            "variants_summary": ", ".join(variants_summary_list) if variants_summary_list else "",
+            "url": url
         }
 
 
@@ -247,7 +339,9 @@ class WooCommerceAdapter(EcommerceAdapter):
     
     def __init__(self, api_url: str, consumer_key: str, consumer_secret: str):
         """Initialize WooCommerce adapter."""
-        self.api_url = api_url.rstrip("/")
+        self.api_url = (api_url or "").rstrip("/")
+        self.consumer_key = consumer_key
+        self.consumer_secret = consumer_secret
         self.auth = (consumer_key, consumer_secret)
     
     def get_order(self, order_id: str) -> Optional[Dict]:
@@ -335,9 +429,11 @@ class WooCommerceAdapter(EcommerceAdapter):
                 ]
             }
             
+            endpoint = f"{self.api_url}/wp-json/wc/v3/orders"
+            print(f"\n[WOOCOMMERCE API] POST {endpoint}")
             response = requests.post(
-                f"{self.api_url}/orders",
-                auth=(self.consumer_key, self.consumer_secret),
+                endpoint,
+                auth=self.auth,
                 json=wc_order,
                 timeout=10
             )
@@ -380,6 +476,7 @@ class WooCommerceAdapter(EcommerceAdapter):
             "total": order.get("total"),
             "currency": order.get("currency"),
             "created_at": order.get("date_created"),
+            "order_url": f"{self.api_url.replace('/wp-json/wc/v3', '')}/my-account/view-order/{order.get('id')}/" if self.api_url else None,
             "items": [
                 {
                     "name": item.get("name"),
@@ -392,14 +489,37 @@ class WooCommerceAdapter(EcommerceAdapter):
     
     def _normalize_product(self, product: Dict) -> Dict:
         """Normalize WooCommerce product to common format."""
+        
+        variants_summary_list = []
+        # Fallback if WooCommerce includes variants or variations in the response payload
+        # Standard WooCommerce REST API 'variations' is usually a list of IDs,
+        # but for RAG context we want summary info if present
+        variations = product.get("variations", [])
+        
+        # Check stock status
+        stock_status = product.get("stock_status")
+        manage_stock = product.get("manage_stock", False)
+        in_stock = stock_status == "instock" or not manage_stock
+        stock_quantity = product.get("stock_quantity") if manage_stock else None
+        
+        # Handle images
+        images = product.get("images", [])
+        image_url = images[0].get("src") if images else None
+        
+        # Handle price and currency
+        price = product.get("price")
+        
         return {
             "id": str(product["id"]),
             "title": product.get("name"),
-            "description": product.get("short_description", ""),
-            "price": product.get("price"),
-            "currency": "USD",
-            "in_stock": product.get("stock_status") == "instock",
-            "image_url": product.get("images", [{}])[0].get("src") if product.get("images") else None
+            "description": product.get("short_description", "") or product.get("description", ""),
+            "price": price,
+            "currency": "INR",  # Defaulting to INR for Make You Style, can be parameterized
+            "in_stock": in_stock,
+            "stock_quantity": stock_quantity,
+            "image_url": image_url,
+            "variants_summary": f"Available variations: {len(variations)}" if variations else "",
+            "url": product.get("permalink")
         }
 
 
@@ -408,7 +528,7 @@ class GenericAdapter(EcommerceAdapter):
     
     def __init__(self, api_url: str, api_key: Optional[str] = None):
         """Initialize generic adapter."""
-        self.api_url = api_url.rstrip("/")
+        self.api_url = (api_url or "").rstrip("/")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     
     def get_order(self, order_id: str) -> Optional[Dict]:
@@ -549,21 +669,26 @@ def get_adapter(platform_type: str, credentials: Dict) -> EcommerceAdapter:
         return ShopifyAdapter(
             store_name=store_name,
             api_key=api_key,
-            api_secret=api_secret
+            api_secret=api_secret,
+            website_url=credentials.get("website_url")
         )
     elif platform_type == "woocommerce":
         return WooCommerceAdapter(
-            api_url=credentials.get("api_url"),
-            consumer_key=credentials.get("api_key"),
-            consumer_secret=credentials.get("api_secret")
+            api_url=credentials.get("site_url") or credentials.get("api_url") or credentials.get("store_url"),
+            consumer_key=credentials.get("consumer_key") or credentials.get("api_key"),
+            consumer_secret=credentials.get("consumer_secret") or credentials.get("api_secret")
         )
     elif platform_type == "meta":
         # Import here to avoid circular dependency
         from meta_ecommerce_adapter import MetaAdapter
-        db_host = credentials.get("db_host", "localhost")
-        db_port = int(credentials.get("db_port", 8001))
+        db_host = credentials.get("db_host") or "localhost"
+        db_port_val = credentials.get("db_port")
+        db_port = int(db_port_val) if db_port_val is not None else 8001
         print(f"[ADAPTER] Initializing Meta Commerce with {db_host}:{db_port}")
-        return MetaAdapter(db_host=db_host, db_port=db_port)
+        
+        adapter = MetaAdapter(db_host=db_host, db_port=db_port)
+        adapter.website_url = credentials.get("website_url")
+        return adapter
     else:  # general/custom
         return GenericAdapter(
             api_url=credentials.get("api_url"),

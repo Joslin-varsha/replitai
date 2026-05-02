@@ -11,9 +11,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from excel_parser import ExcelProductParser
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from langchain_community.vectorstores import Chroma
 from client_config import ClientConfig
 
 
@@ -73,74 +70,38 @@ def train_from_excel(client_id: str, excel_path: str = None):
     chunks = text_splitter.split_text(text_content)
     print(f"  ✓ Created {len(chunks)} chunks")
     
-    # Step 4: Create embeddings and store in vector DB
-    print(f"\n[4/4] Creating vector database...")
+    # Step 4: Create embeddings and store in Pinecone
+    print(f"\n[4/4] Syncing to Pinecone...")
     
-    # Get AI model from config
-    config_manager = ClientConfig()
-    config = config_manager.get_config(client_id)
-    ai_model = config.get('ai_settings', {}).get('model', 'openai')
-    
-    # Initialize embeddings
-    if ai_model == "gemini":
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            print("  ⚠️  GEMINI_API_KEY not found, falling back to OpenAI")
-            ai_model = "openai"
-    
-    if ai_model == "openai":
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            print("  ❌ OPENAI_API_KEY not found")
-            return
-        embeddings = OpenAIEmbeddings(model="text-embedding-3-small", api_key=api_key)
-        print(f"  ✓ Using OpenAI embeddings")
-    else:
-        embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
-        print(f"  ✓ Using Gemini embeddings")
-    
-    # Vector store path
-    vector_store_path = f"./data/clients/{client_id}/chroma_db"
-    
-    # Create vector store
-    print(f"  📊 Storing in: {vector_store_path}")
-    
-    # Create metadata for each chunk
-    metadatas = [
-        {
-            "source": "excel",
-            "client_id": client_id,
-            "chunk_index": i
-        }
-        for i in range(len(chunks))
-    ]
-    
-    # Create vector store
-    vectorstore = Chroma.from_texts(
-        texts=chunks,
-        embedding=embeddings,
-        metadatas=metadatas,
-        persist_directory=vector_store_path,
-        collection_name="products"
-    )
-    
-    print(f"  ✓ Vector database created with {len(chunks)} documents")
-    
-    # Update client config
-    config_manager.update_config(client_id, {
-        "data_source": "excel",
-        "last_trained": __import__('datetime').datetime.now().isoformat(),
-        "excel_file": excel_path
-    })
-    
-    print(f"\n{'='*70}")
-    print(f"✅ Training complete for {client_id}!")
-    print(f"{'='*70}\n")
-    print(f"Next steps:")
-    print(f"  1. Test: python test_agentic.py chat {client_id} \"+1234567890\" \"What products do you have?\"")
-    print(f"  2. Enable features: python setup_config.py enable {client_id} function_calling")
-    print(f"  3. Enable memory: python setup_config.py enable {client_id} conversation_memory")
-    print(f"\nYour chatbot is ready! 🎉\n")
+    try:
+        from pinecone_storage import pinecone_storage
+        
+        # Convert chunks to generic document dicts/objects for PineconeStorage
+        from langchain_core.documents import Document
+        doc_objects = [Document(page_content=chunk, metadata={"source": "excel", "client_id": client_id}) for chunk in chunks]
+        
+        success = pinecone_storage.upsert_company_info(client_id, doc_objects)
+        
+        if success:
+            print(f"  ✓ Sync to Pinecone complete!")
+            # Update client config
+            config_manager.update_config(client_id, {
+                "data_source": "excel",
+                "last_trained": __import__('datetime').datetime.now().isoformat(),
+                "excel_file": excel_path
+            })
+            print(f"\n{'='*70}")
+            print(f"✅ Training complete for {client_id}!")
+            print(f"{'='*70}\n")
+            print(f"Your chatbot is ready! 🎉\n")
+            return True
+        else:
+            print(f"  ❌ Pinecone sync failed")
+            return False
+            
+    except Exception as e:
+        print(f"  ❌ Error syncing to Pinecone: {e}")
+        return False
 
 
 if __name__ == "__main__":

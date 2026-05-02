@@ -11,9 +11,6 @@ import json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from langchain_community.vectorstores import Chroma
 from client_config import ClientConfig
 
 
@@ -90,54 +87,52 @@ def train_company_info(client_id: str, txt_file: str = None):
     chunks = text_splitter.split_text(text_content)
     print(f"  ✓ Created {len(chunks)} chunks")
     
-    # Step 3: Create embeddings and store in ChromaDB
-    print(f"\n[3/3] Creating vector database...")
+    # Step 3: Create embeddings and store in Pinecone
+    print(f"\n[3/3] Syncing to Pinecone...")
     
-    # Get AI model from config
-    config_manager = ClientConfig()
-    config = config_manager.get_config(client_id)
-    ai_model = config.get('ai_settings', {}).get('model', 'openai')
-    
-    # Initialize embeddings
-    if ai_model == "gemini":
-        embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
-    else:
-        embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
-    
-    # Store in ChromaDB with company info metadata
-    chroma_path = f"./data/clients/{client_id}/chroma_db"
-    os.makedirs(chroma_path, exist_ok=True)
-    
-    # Add metadata tag for filtering
-    metadatas = [{"type": "company_info", "source": "company_info_file"} for _ in chunks]
-    
-    vector_store = Chroma.from_texts(
-        texts=chunks,
-        embedding=embeddings,
-        metadatas=metadatas,
-        persist_directory=chroma_path,
-        collection_name="company_info"
-    )
-    
-    vector_store.persist()
-    
-    # Save company info reference as JSON
-    company_info_json = {
-        "source_file": txt_file,
-        "chunks": len(chunks),
-        "character_count": len(text_content)
-    }
-    
-    json_path = f"./data/clients/{client_id}/company_info_metadata.json"
-    with open(json_path, 'w') as f:
-        json.dump(company_info_json, f, indent=2)
-    
-    print(f"\n✅ Company Info Training Complete!")
-    print(f"  ✓ Vectors stored in: {chroma_path}")
-    print(f"  ✓ Metadata saved: {json_path}")
-    print(f"\n📊 Summary:")
-    print(f"  • {len(chunks)} trainable chunks")
-    print(f"  • {len(text_content)} total characters")
+    try:
+        from pinecone_storage import pinecone_storage
+        from langchain_core.documents import Document
+        
+        # Convert chunks to Document objects
+        doc_objects = [
+            Document(
+                page_content=chunk, 
+                metadata={"type": "company_info", "source": "company_info_file"}
+            ) for chunk in chunks
+        ]
+        
+        success = pinecone_storage.upsert_company_info(client_id, doc_objects)
+        
+        if success:
+            print(f"  ✓ Sync to Pinecone complete!")
+            
+            # Save company info reference as JSON
+            company_info_json = {
+                "source_file": txt_file,
+                "chunks": len(chunks),
+                "character_count": len(text_content),
+                "storage": "pinecone"
+            }
+            
+            json_path = f"./data/clients/{client_id}/company_info_metadata.json"
+            with open(json_path, 'w') as f:
+                json.dump(company_info_json, f, indent=2)
+            
+            print(f"\n✅ Company Info Training Complete!")
+            print(f"  ✓ Data stored in Pinecone namespace: {client_id}_company")
+            print(f"  ✓ Metadata saved: {json_path}")
+            print(f"\n📊 Summary:")
+            print(f"  • {len(chunks)} trainable chunks")
+            print(f"  • {len(text_content)} total characters")
+            return True
+        else:
+            print(f"  ❌ Pinecone sync failed")
+            return False
+            
+    except Exception as e:
+        print(f"  ❌ Error syncing to Pinecone: {e}")
+        return False
 
 
 if __name__ == "__main__":

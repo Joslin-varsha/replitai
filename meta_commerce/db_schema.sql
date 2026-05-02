@@ -2,8 +2,6 @@
 -- For syncing Meta API products and catalogs
 
 -- Create Database
-CREATE DATABASE IF NOT EXISTS meta_commerce CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE meta_commerce;
 
 -- Products Table
 CREATE TABLE IF NOT EXISTS meta_products (
@@ -21,9 +19,8 @@ CREATE TABLE IF NOT EXISTS meta_products (
     last_synced_at TIMESTAMP NULL,
     INDEX idx_catalog (catalog_id),
     INDEX idx_status (status),
-    INDEX idx_meta_id (meta_product_id),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_meta_id (meta_product_id))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product Attributes Table (Basic Attributes)
 CREATE TABLE IF NOT EXISTS meta_product_attributes (
@@ -36,9 +33,8 @@ CREATE TABLE IF NOT EXISTS meta_product_attributes (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES meta_products(id) ON DELETE CASCADE,
     INDEX idx_product (product_id),
-    INDEX idx_attribute (attribute_name),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_attribute (attribute_name))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product Variants (Advanced: Size, Color, etc)
 CREATE TABLE IF NOT EXISTS meta_product_variants (
@@ -54,9 +50,8 @@ CREATE TABLE IF NOT EXISTS meta_product_variants (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES meta_products(id) ON DELETE CASCADE,
     INDEX idx_product (product_id),
-    INDEX idx_sku (variant_sku),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_sku (variant_sku))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product Categories (Advanced: Category mapping)
 CREATE TABLE IF NOT EXISTS meta_product_categories (
@@ -66,9 +61,8 @@ CREATE TABLE IF NOT EXISTS meta_product_categories (
     category_level INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES meta_products(id) ON DELETE CASCADE,
-    INDEX idx_product (product_id),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_product (product_id))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Catalogs Table
 CREATE TABLE IF NOT EXISTS meta_catalogs (
@@ -80,9 +74,8 @@ CREATE TABLE IF NOT EXISTS meta_catalogs (
     last_synced_at TIMESTAMP NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_meta_id (meta_catalog_id),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_meta_id (meta_catalog_id))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product Search Cache (For AI search optimization with FULLTEXT INDEX)
 CREATE TABLE IF NOT EXISTS meta_product_search_cache (
@@ -95,9 +88,8 @@ CREATE TABLE IF NOT EXISTS meta_product_search_cache (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES meta_products(id) ON DELETE CASCADE,
     INDEX idx_product (product_id),
-    FULLTEXT INDEX ft_search (search_text, keywords),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    FULLTEXT INDEX ft_search (search_text, keywords))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sync Logs (Track sync operations)
 CREATE TABLE IF NOT EXISTS meta_sync_logs (
@@ -110,9 +102,8 @@ CREATE TABLE IF NOT EXISTS meta_sync_logs (
     error_message LONGTEXT,
     started_at TIMESTAMP NULL,
     completed_at TIMESTAMP NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product Configuration (Basic/Advanced Settings)
 CREATE TABLE IF NOT EXISTS meta_product_config (
@@ -126,9 +117,8 @@ CREATE TABLE IF NOT EXISTS meta_product_config (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES meta_products(id) ON DELETE CASCADE,
     INDEX idx_product (product_id),
-    INDEX idx_key (config_key),
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    INDEX idx_key (config_key))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sync Configuration (Global settings)
 CREATE TABLE IF NOT EXISTS meta_sync_config (
@@ -137,6 +127,5 @@ CREATE TABLE IF NOT EXISTS meta_sync_config (
     config_value LONGTEXT,
     description VARCHAR(500),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-);
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

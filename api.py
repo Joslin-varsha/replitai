@@ -5,6 +5,7 @@ Just send: client_id, user_id, message → Get response
 """
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
@@ -12,19 +13,31 @@ import sys
 import requests
 from dotenv import load_dotenv
 
+# Load .env file - MUST be done before importing local modules like pinecone_storage
+load_dotenv()
+
 from chat_controller import ChatController
 from client_manager import get_client_from_headers, validate_client_headers, ensure_client_directory
 from gcs_storage import gcs_storage
 from pinecone_storage import pinecone_storage
 
-# Add training scripts to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'training'))
-
-# Load .env file - reads PORTAL_API_URL and all other keys
-load_dotenv()
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
+
+# Add CORS middleware to allow requests from the chat widget
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For production, replace with your actual website URL
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 chat_controller = ChatController()
+
+# Serve the chat widget script professionally from /static
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 @app.on_event("startup")
@@ -79,6 +92,9 @@ class ChatResponse(BaseModel):
     success: bool
     answer: str
     sources: List[Dict] = []
+    cost: float = 0.0
+    handoff_to_agent: bool = False
+    is_empty: bool = False
     error: Optional[str] = None
 
 
@@ -141,23 +157,46 @@ async def root():
     }
 
 
-@app.get("/debug/gcs-status")
-async def gcs_status():
-    """Check GCS storage status - helpful for debugging Cloud Run persistence."""
+@app.get("/debug/history/{client_id}/{user_id}")
+async def get_pinecone_history(client_id: str, user_id: str):
+    """Debug endpoint to verify chat history in Pinecone."""
+    try:
+        from conversation_memory import ConversationMemory
+        memory = ConversationMemory()
+        context = memory.get_user_context(client_id, user_id)
+        return {
+            "client_id": client_id,
+            "user_id": user_id,
+            "conversation_id": context.get("conversation_id"),
+            "memory_type": os.getenv("MEMORY_TYPE", "local"),
+            "prefix": os.getenv("PINECONE_HISTORY_NAMESPACE_PREFIX", ""),
+            "history": context.get("recent_messages", []),
+            "summary": context.get("summary"),
+            "last_intent": context.get("last_intent")
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+@app.get("/debug/storage-status")
+async def storage_status():
+    """Check storage status (GCS + Pinecone) - Pure Pinecone Strategy."""
     result = {
         "is_gcp": False,
         "use_gcs": False,
         "bucket_name": None,
         "bucket_accessible": False,
+        "pinecone_connected": False,
+        "pinecone_index_stats": {},
         "env_vars": {
             "K_CONFIGURATION": os.getenv("K_CONFIGURATION"),
-            "GCS_BUCKET": os.getenv("GCS_BUCKET"),
             "GAE_APPLICATION": os.getenv("GAE_APPLICATION"),
-            "CLOUD_RUN_JOB_NAME": os.getenv("CLOUD_RUN_JOB_NAME")
+            "GCS_BUCKET": os.getenv("GCS_BUCKET"),
+            "PINECONE_HOST": os.getenv("PINECONE_HOST")
         },
         "errors": []
     }
     
+    # 1. Check GCS (for config files like clients.json)
     try:
         if gcs_storage:
             result["is_gcp"] = gcs_storage.is_gcp
@@ -166,15 +205,27 @@ async def gcs_status():
             
             if gcs_storage.use_gcs and gcs_storage.bucket:
                 try:
-                    blobs = list(gcs_storage.bucket.list_blobs(max_results=5))
+                    blobs = list(gcs_storage.bucket.list_blobs(max_results=10))
                     result["bucket_accessible"] = True
-                    result["sample_files"] = [b.name for b in blobs]
+                    result["sample_files"] = [b.name for b in blobs if ".zip" not in b.name]
                 except Exception as e:
-                    result["errors"].append(f"Bucket access error: {str(e)}")
-        else:
-            result["errors"].append("gcs_storage module not loaded")
+                    result["errors"].append(f"GCS access error: {str(e)}")
     except Exception as e:
-        result["errors"].append(f"GCS status error: {str(e)}")
+        result["errors"].append(f"GCS check error: {str(e)}")
+
+    # 2. Check Pinecone (Primary Vector Store)
+    try:
+        if pinecone_storage and pinecone_storage.index:
+            result["pinecone_connected"] = True
+            stats = pinecone_storage.index.describe_index_stats()
+            result["pinecone_index_stats"] = {
+                "total_vector_count": stats.get('total_vector_count', 0),
+                "namespaces": {k: v.get('vector_count', 0) for k, v in stats.get('namespaces', {}).items()}
+            }
+        else:
+            result["errors"].append("Pinecone not connected")
+    except Exception as e:
+        result["errors"].append(f"Pinecone check error: {str(e)}")
     
     return result
 
@@ -185,13 +236,12 @@ async def debug_client(client_id: str):
     
     result = {
         "client_id": client_id,
-        "storage": "pinecone",
+        "storage_mode": "Pure Pinecone",
         "pinecone_connected": False,
         "products_count": 0,
         "company_info_count": 0,
         "training_log": None,
-        "errors": [],
-        "all_namespaces": {}
+        "errors": []
     }
     
     try:
@@ -200,13 +250,10 @@ async def debug_client(client_id: str):
             
             try:
                 index_stats = pinecone_storage.index.describe_index_stats()
-                all_namespaces = index_stats.get('namespaces', {})
-                result["all_namespaces"] = {k: v.get('vector_count', 0) for k, v in all_namespaces.items()}
-                result["total_vectors"] = index_stats.get('total_vector_count', 0)
+                namespaces = index_stats.get('namespaces', {})
                 
-                result["products_count"] = all_namespaces.get(client_id, {}).get('vector_count', 0)
-                result["company_info_count"] = all_namespaces.get(f"{client_id}_company", {}).get('vector_count', 0)
-                result["pinecone_enabled"] = True
+                result["products_count"] = namespaces.get(client_id, {}).get('vector_count', 0)
+                result["company_info_count"] = namespaces.get(f"{client_id}_company", {}).get('vector_count', 0)
             except Exception as e:
                 result["errors"].append(f"Pinecone stats error: {str(e)}")
         else:
@@ -222,6 +269,8 @@ async def debug_client(client_id: str):
     except Exception as e:
         result["errors"].append(f"Debug error: {str(e)}")
         return result
+
+
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -254,23 +303,32 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
         
         client = get_client_from_headers(req)
         client_id = client["client_id"]
+        ai_model = client.get("ai_model", "openai")
         
         result = chat_controller.chat(
             client_id=client_id,
             user_id=request.user_id,
-            message=request.message
+            message=request.message,
+            ai_model=ai_model,
+            client_info=client
         )
         
         if result.get("success"):
             return ChatResponse(
                 success=True,
-                answer=result["answer"],
-                sources=result.get("sources", [])
+                answer=result["answer"].replace("**", "").replace("*", ""),
+                sources=result.get("sources", []),
+                cost=result.get("cost", 0.0),
+                handoff_to_agent=result.get("handoff_to_agent", False),
+                is_empty=result.get("is_empty", False)
             )
         else:
             return ChatResponse(
                 success=False,
                 answer=result.get("answer", "Error processing request"),
+                cost=result.get("cost", 0.0),
+                handoff_to_agent=result.get("handoff_to_agent", False),
+                is_empty=result.get("is_empty", False),
                 error=result.get("error")
             )
     
@@ -406,6 +464,20 @@ async def get_products(req: Request):
         }
 
 
+def get_shopify_handle(url: str) -> str:
+    """Robustly extract the shop handle (e.g., 'test-store') from any URL format."""
+    if not url:
+        return ""
+    import re
+    # Remove protocol (case-insensitive)
+    clean = re.sub(r'^https?://', '', url.strip(), flags=re.IGNORECASE)
+    # Remove .myshopify.com and everything after it
+    clean = re.sub(r'\.myshopify\.com.*$', '', clean, flags=re.IGNORECASE)
+    # Remove any trailing/leading slashes just in case
+    clean = clean.strip('/')
+    return clean
+
+
 def _fetch_shopify_products(credentials: dict) -> list:
     """Fetch ALL products from Shopify API with pagination."""
     try:
@@ -416,9 +488,18 @@ def _fetch_shopify_products(credentials: dict) -> list:
             print("❌ Missing Shopify credentials")
             return []
         
-        store_name = store_url.replace("https://", "").replace(".myshopify.com", "").replace("/", "")
-        headers = {"X-Shopify-Access-Token": access_token}
+        store_name = get_shopify_handle(store_url)
+        headers = {
+            "X-Shopify-Access-Token": access_token,
+            "Content-Type": "application/json",
+            "User-Agent": "Shopify-Python-API-Client/3.0.0"
+        }
         base_url = f"https://{store_name}.myshopify.com/admin/api/2024-01/products.json"
+        
+        # Diagnostic logging (security-safe)
+        token_preview = f"{access_token[:6]}...{access_token[-4:]}" if len(access_token) > 10 else "***"
+        print(f"[Shopify] Fetching from: {base_url}")
+        print(f"[Shopify] Token Preview: {token_preview}")
         
         all_products = []
         page_info = None
@@ -514,7 +595,6 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
     """Convert products to documents and train to Pinecone."""
     try:
         from pinecone_storage import pinecone_storage
-        import time
         
         print(f"\n{'='*60}")
         print(f"Training {len(products)} products for {client_id} ({platform})")
@@ -526,11 +606,11 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
         for product in products:
             import re
             if platform == "shopify":
-                # Shopify product format - extract all useful fields
+                # Shopify product format
                 product_id = str(product.get("id", ""))
                 name = product.get("title", "")
                 handle = product.get("handle", "")
-                description = product.get("body_html", "").replace("<br>", "\n").replace("</p>", "\n")
+                description = (product.get("body_html") or "").replace("<br>", "\n").replace("</p>", "\n")
                 description = re.sub('<[^<]+?>', '', description).strip()
                 
                 variants = product.get("variants", [])
@@ -538,7 +618,7 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 price = first_variant.get("price", "0")
                 compare_at_price = first_variant.get("compare_at_price", "")
                 sku = first_variant.get("sku", "")
-                inventory_quantity = first_variant.get("inventory_quantity") or 0
+                inventory_quantity = first_variant.get("inventory_quantity")
                 currency = "USD"
                 
                 vendor = product.get("vendor", "")
@@ -552,21 +632,26 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 url = f"https://{store_name}.myshopify.com/products/{handle}" if handle and store_name else ""
                 
                 status = product.get("status", "active")
+                inventory_management = first_variant.get("inventory_management")
+                inventory_policy = first_variant.get("inventory_policy", "continue")
+                
                 try:
-                    availability = "in stock" if status == "active" and int(inventory_quantity or 0) > 0 else "out of stock"
+                    is_in_stock = (inventory_management is None or 
+                                  (inventory_quantity is None) or
+                                  (inventory_quantity is not None and int(inventory_quantity) > 0) or 
+                                  inventory_policy == "continue")
+                    availability = "in stock" if status == "active" and is_in_stock else "out of stock"
                     on_sale = bool(compare_at_price and float(compare_at_price or 0) > float(price or 0))
                 except (ValueError, TypeError):
                     availability = "in stock" if status == "active" else "out of stock"
                     on_sale = False
                 
             elif platform == "woocommerce":
-                # WooCommerce product format - extract all useful fields
+                # WooCommerce product format
                 product_id = str(product.get("id", ""))
                 name = product.get("name", "")
-                description = product.get("description", "").replace("<br>", "\n").replace("</p>", "\n")
+                description = (product.get("description") or "").replace("<br>", "\n").replace("</p>", "\n")
                 description = re.sub('<[^<]+?>', '', description).strip()
-                short_desc = product.get("short_description", "")
-                short_desc = re.sub('<[^<]+?>', '', short_desc).strip()
                 
                 price = product.get("price", "0")
                 regular_price = product.get("regular_price", "")
@@ -577,99 +662,58 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                 
                 categories = product.get("categories", [])
                 product_type = categories[0].get("name", "") if categories else ""
-                tags_list = product.get("tags", [])
+                tags_list = product.get("tags") or []
                 tags = ", ".join([t.get("name", "") for t in tags_list])
                 vendor = ""
                 
                 images = product.get("images", [])
                 image = images[0].get("src", "") if images else ""
-                
                 url = product.get("permalink", "")
                 
                 stock_status = product.get("stock_status", "instock")
-                inventory_quantity = product.get("stock_quantity") or 0
-                availability = "in stock" if stock_status == "instock" else "out of stock"
+                manage_stock = product.get("manage_stock", False)
+                availability = "in stock" if stock_status == "instock" or not manage_stock else "out of stock"
                 on_sale = product.get("on_sale", False) or False
             else:
                 continue
             
-            # Build comprehensive page content for better search
-            page_content = f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}"
-            if compare_at_price:
-                page_content += f"\nOriginal Price: {currency} {compare_at_price}"
-            if product_type:
-                page_content += f"\nCategory: {product_type}"
-            if vendor:
-                page_content += f"\nBrand: {vendor}"
-            if tags:
-                page_content += f"\nTags: {tags}"
-            if description:
-                page_content += f"\nDescription: {description[:500]}"
-            page_content += f"\nAvailability: {availability}"
-            if on_sale:
-                page_content += "\nOn Sale: Yes"
-            
+            # Build metadata for searchable document
             documents.append({
-                "page_content": page_content,
+                "page_content": f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}\nDescription: {description[:500]}\nAvailability: {availability}",
                 "metadata": {
-                    "product_id": str(product_id or ""),
-                    "name": str(name or ""),
-                    "price": str(price or "0"),
-                    "compare_at_price": str(compare_at_price) if compare_at_price else "",
-                    "currency": str(currency or "USD"),
-                    "sku": str(sku or ""),
-                    "category": str(product_type or ""),
-                    "vendor": str(vendor or ""),
-                    "tags": str(tags or ""),
-                    "image": str(image or ""),
-                    "url": str(url or ""),
-                    "availability": str(availability or ""),
+                    "product_id": str(product_id),
+                    "name": str(name),
+                    "price": str(price),
+                    "compare_at_price": str(compare_at_price),
+                    "currency": str(currency),
+                    "sku": str(sku),
+                    "category": str(product_type),
+                    "vendor": str(vendor),
+                    "tags": str(tags),
+                    "image": str(image),
+                    "url": str(url),
+                    "availability": str(availability),
                     "on_sale": "true" if on_sale else "false",
-                    "source": str(platform or "")
+                    "source": str(platform)
                 }
             })
         
         if not documents:
-            print(f"[TRAIN] No documents created from products")
+            print(f"[Pinecone] No documents to train for {client_id}")
             return
-        
-        print(f"[TRAIN] Created {len(documents)} documents")
-        
-        # Generate embeddings based on AI model
-        start = time.time()
-        if ai_model == "gemini":
-            from langchain_google_genai import GoogleGenerativeAIEmbeddings
-            embeddings_model = GoogleGenerativeAIEmbeddings(
-                model="models/embedding-001",
-                google_api_key=os.getenv("GEMINI_API_KEY")
-            )
-            print(f"[TRAIN] Using Gemini embeddings")
-        else:
-            from langchain_openai import OpenAIEmbeddings
-            embeddings_model = OpenAIEmbeddings(
-                model="text-embedding-3-small",
-                dimensions=1024,
-                api_key=os.getenv("OPENAI_API_KEY")
-            )
-            print(f"[TRAIN] Using OpenAI embeddings (dim=1024)")
-        
-        texts = [doc['page_content'] for doc in documents]
-        embeddings = embeddings_model.embed_documents(texts)
-        print(f"[TRAIN] Generated {len(embeddings)} embeddings ({time.time()-start:.2f}s)")
-        
-        # Clear old vectors and upsert new ones
-        pinecone_storage.delete_namespace(client_id, include_company=False)
-        success = pinecone_storage.upsert_products(client_id, documents, embeddings)
+            
+        print(f"[Pinecone] Upserting {len(documents)} products...")
+        success = pinecone_storage.upsert_products(client_id, documents)
         
         if success:
-            print(f"[TRAIN] ✓ Uploaded {len(documents)} products to Pinecone")
+            print(f"[Pinecone] ✓ Training complete for {client_id}")
         else:
-            print(f"[TRAIN] ✗ Failed to upload to Pinecone")
-        
+            print(f"[Pinecone] ✗ Training failed for {client_id}")
+            
         print(f"{'='*60}\n")
         
     except Exception as e:
-        print(f"[TRAIN] Error: {e}")
+        print(f"[TRAIN] Error in _train_products_to_pinecone: {e}")
         import traceback
         traceback.print_exc()
 
@@ -829,7 +873,7 @@ async def sync_products(req: Request, background_tasks: BackgroundTasks):
 
 
 @app.post("/api/upload-company-info", response_model=CompanyInfoResponse)
-async def upload_company_info(request: CompanyInfoRequest, background_tasks: BackgroundTasks):
+async def upload_company_info(request: CompanyInfoRequest, req: Request, background_tasks: BackgroundTasks):
     """
     Upload company information for training.
     
@@ -874,10 +918,14 @@ async def upload_company_info(request: CompanyInfoRequest, background_tasks: Bac
         print(f"[COMPANY INFO] Saved company info for {client_id}: {len(company_info)} chars")
         
         # Start background training
+        client = get_client_from_headers(req)
+        ai_model = client.get("ai_model", "openai")
+        
         background_tasks.add_task(
             _train_company_info_background,
             client_id,
-            company_info
+            company_info,
+            ai_model
         )
         
         return CompanyInfoResponse(
@@ -896,8 +944,136 @@ async def upload_company_info(request: CompanyInfoRequest, background_tasks: Bac
         )
 
 
+@app.post("/api/test-company-training")
+async def test_company_training(req: Request):
+    """
+    DEBUG ENDPOINT: Test company info training SYNCHRONOUSLY.
+    This will show errors directly in the response instead of hiding in background.
+    
+    Send JSON body: {"client_id": "your_id", "company_info": "your text"}
+    """
+    try:
+        body = await req.json()
+        client_id = body.get("client_id")
+        company_info = body.get("company_info", "")
+        
+        if not client_id or not company_info:
+            return {"success": False, "error": "client_id and company_info required"}
+        
+        # Step 1: Import dependencies
+        try:
+            from pinecone_storage import pinecone_storage as ps
+            from langchain_text_splitters import RecursiveCharacterTextSplitter
+            from langchain_core.documents import Document
+        except Exception as e:
+            return {"success": False, "step": "import", "error": str(e)}
+        
+        # Step 2: Check Pinecone connection
+        if not ps or not ps.enabled:
+            return {
+                "success": False, 
+                "step": "pinecone_check",
+                "error": "Pinecone not enabled",
+                "api_key_set": bool(os.getenv("PINECONE_API_KEY")),
+                "host_set": bool(os.getenv("PINECONE_HOST"))
+            }
+        
+        # Step 3: Split text
+        try:
+            text_splitter = RecursiveCharacterTextSplitter(
+                chunk_size=500, chunk_overlap=100, length_function=len
+            )
+            chunks = text_splitter.split_text(company_info)
+        except Exception as e:
+            return {"success": False, "step": "text_splitting", "error": str(e)}
+        
+        # Step 4: Create documents
+        try:
+            doc_objects = [
+                Document(page_content=chunk, metadata={"type": "company_info", "source": "api_upload"})
+                for chunk in chunks
+            ]
+        except Exception as e:
+            return {"success": False, "step": "create_documents", "error": str(e)}
+        
+        # Step 5: Delete existing namespace
+        namespace = f"{client_id}_company"
+        try:
+            ps.index.delete(delete_all=True, namespace=namespace)
+            delete_result = "OK"
+        except Exception as e:
+            delete_result = f"FAILED: {e}"
+        
+        # Step 6: Generate embeddings
+        try:
+            texts = [doc.page_content for doc in doc_objects]
+            embeddings = ps._get_embeddings(texts)
+            embed_result = f"OK - {len(embeddings)} embeddings, dim={len(embeddings[0]) if embeddings else 'N/A'}"
+        except Exception as e:
+            import traceback
+            return {"success": False, "step": "generate_embeddings", "error": str(e), "traceback": traceback.format_exc()}
+        
+        if not embeddings:
+            return {"success": False, "step": "generate_embeddings", "error": "Empty embeddings returned - check OPENAI_API_KEY"}
+        
+        # Step 7: Build vectors
+        try:
+            vectors = []
+            for i, (doc, embedding) in enumerate(zip(doc_objects, embeddings)):
+                vectors.append({
+                    'id': f'company_info_{i}',
+                    'values': embedding,
+                    'metadata': {
+                        'page_content': doc.page_content,
+                        'type': 'company_info',
+                        'source': str(doc.metadata.get('source', 'upload')),
+                    }
+                })
+            vector_result = f"OK - {len(vectors)} vectors"
+        except Exception as e:
+            import traceback
+            return {"success": False, "step": "build_vectors", "error": str(e), "traceback": traceback.format_exc()}
+        
+        # Step 8: Upsert to Pinecone
+        try:
+            ps.index.upsert(vectors=vectors, namespace=namespace)
+            upsert_result = "OK"
+        except Exception as e:
+            import traceback
+            return {"success": False, "step": "pinecone_upsert", "error": str(e), "traceback": traceback.format_exc()}
+        
+        # Step 9: Verify
+        import time
+        time.sleep(2)  # Wait for Pinecone to index
+        try:
+            stats = ps.index.describe_index_stats()
+            ns = stats.get('namespaces', {})
+            company_count = ns.get(namespace, {}).get('vector_count', 0)
+        except Exception as e:
+            company_count = f"stats_error: {e}"
+        
+        return {
+            "success": True,
+            "chunks_created": len(chunks),
+            "documents_created": len(doc_objects),
+            "step_results": {
+                "delete_namespace": delete_result,
+                "generate_embeddings": embed_result,
+                "build_vectors": vector_result,
+                "pinecone_upsert": upsert_result
+            },
+            "company_info_count_after": company_count,
+            "namespace": namespace
+        }
+    
+    except Exception as e:
+        import traceback
+        return {"success": False, "error": str(e), "traceback": traceback.format_exc()}
+
+
 @app.post("/api/upload-company-file", response_model=CompanyInfoResponse)
 async def upload_company_file(
+    req: Request,
     client_id: str = Form(..., description="Client identifier"),
     file: UploadFile = File(..., description="Company info text file (.txt)"),
     background_tasks: BackgroundTasks = None
@@ -975,10 +1151,14 @@ async def upload_company_file(
         print(f"[COMPANY FILE] Uploaded file '{file.filename}' for {client_id}: {len(company_info)} chars")
         
         # Start background training
+        client = get_client_from_headers(req)
+        ai_model = client.get("ai_model", "openai")
+        
         background_tasks.add_task(
             _train_company_info_background,
             client_id,
-            company_info
+            company_info,
+            ai_model
         )
         
         return CompanyInfoResponse(
@@ -997,20 +1177,19 @@ async def upload_company_file(
         )
 
 
-def _train_company_info_background(client_id: str, company_info: str):
-    """Train company info in background."""
+def _train_company_info_background(client_id: str, company_info: str, ai_model: str = "openai"):
+    """Train company info in background using Pinecone."""
     try:
+        from pinecone_storage import pinecone_storage
         from langchain_text_splitters import RecursiveCharacterTextSplitter
-        from langchain_openai import OpenAIEmbeddings
-        from langchain_community.vectorstores import Chroma
-        from client_config import ClientConfig
+        from langchain_core.documents import Document
         
         print(f"\n{'='*60}")
         print(f"Training Company Info for {client_id}")
         print(f"{'='*60}\n")
         
         # Step 1: Split into chunks
-        print(f"[1/3] Splitting company info into chunks...")
+        print(f"[1/2] Splitting company info into chunks...")
         text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=500,
             chunk_overlap=100,
@@ -1020,40 +1199,23 @@ def _train_company_info_background(client_id: str, company_info: str):
         chunks = text_splitter.split_text(company_info)
         print(f"  ✓ Created {len(chunks)} chunks")
         
-        # Step 2: Create embeddings
-        print(f"[2/3] Creating embeddings...")
+        # Step 2: Sync to Pinecone
+        print(f"[2/2] Syncing to Pinecone...")
+        doc_objects = [
+            Document(
+                page_content=chunk, 
+                metadata={"type": "company_info", "source": "api_upload"}
+            ) for chunk in chunks
+        ]
         
-        # Get API key
-        api_key = os.getenv("OPENAI_API_KEY")
-        embeddings = OpenAIEmbeddings(api_key=api_key)
+        success = pinecone_storage.upsert_company_info(client_id, doc_objects)
         
-        # Step 3: Store in ChromaDB
-        print(f"[3/3] Storing in vector database...")
-        chroma_path = f"data/clients/{client_id}/chroma_db"
-        os.makedirs(chroma_path, exist_ok=True)
-        
-        # Add metadata to identify company info
-        metadatas = [{"type": "company_info", "source": "api_upload"} for _ in chunks]
-        
-        vector_store = Chroma.from_texts(
-            texts=chunks,
-            embedding=embeddings,
-            metadatas=metadatas,
-            persist_directory=chroma_path,
-            collection_name="company_info"
-        )
-        
-        print(f"  ✓ Vectors stored in: {chroma_path}")
-        
-        # Step 4: Sync to GCS (async, non-blocking)
-        if gcs_storage.use_gcs:
-            print(f"[4/4] Starting background GCS upload...")
-            gcs_storage.sync_to_gcs_async(client_id)
-            print(f"  ✓ Training complete! GCS upload continues in background.")
+        if success:
+            print(f"\n✅ Company Info Training Complete for {client_id}!")
+            print(f"  ✓ Data stored in Pinecone namespace: {client_id}_company")
         else:
-            print(f"[4/4] Local environment - skipping GCS sync")
-        
-        print(f"\n✅ Company Info Training Complete for {client_id}!")
+            print(f"❌ Pinecone sync failed for company info")
+            
         print(f"{'='*60}\n")
         
     except Exception as e:
@@ -1117,18 +1279,31 @@ def _train_from_portal_products(client_id: str, products: list):
             image = product.get('image', '')
             category = product.get('category', '')
             currency = product.get('currency', 'USD')
+            url = product.get('url', product.get('link', ''))
+            
+            # Additional fields from portal
+            compare_price = product.get('compare_at_price', '')
+            availability = product.get('availability', 'in stock')
+            on_sale = product.get('on_sale', False)
             
             text = f"Product: {product_name}\n"
             text += f"ID: {product_id}\n"
             text += f"Price: {currency} {price}\n"
+            if compare_price:
+                text += f"Original Price: {currency} {compare_price}\n"
+            if url:
+                text += f"Link: {url}\n"
             
             if description:
                 text += f"Description: {description[:500]}\n"
             if category:
                 text += f"Category: {category}\n"
+            text += f"Availability: {availability}\n"
+            if on_sale:
+                text += "On Sale: Yes\n"
             
             for key, value in product.items():
-                if key not in ['product_id', 'catalogid', 'name', 'price', 'description', 'image', 'category', 'currency']:
+                if key not in ['product_id', 'catalogid', 'name', 'price', 'description', 'image', 'category', 'currency', 'availability', 'compare_at_price', 'on_sale', 'url', 'link']:
                     if value:
                         text += f"{key.title()}: {value}\n"
             
@@ -1138,10 +1313,14 @@ def _train_from_portal_products(client_id: str, products: list):
                     'product_id': product_id,
                     'name': product_name,
                     'price': str(price),
+                    'compare_at_price': str(compare_price) if compare_price else "",
                     'currency': currency,
                     'category': category,
                     'catalogid': catalogid,
                     'image': image,
+                    'url': url,
+                    'availability': availability,
+                    'on_sale': 'true' if on_sale else 'false',
                     'source': 'portal_api'
                 }
             })
@@ -1149,45 +1328,17 @@ def _train_from_portal_products(client_id: str, products: list):
         doc_time = time.time() - step_start
         log_msg(f"  ✓ Created {len(documents)} documents ({doc_time:.2f}s)")
         
-        log_msg(f"[2/3] Generating embeddings...")
+        log_msg(f"[2/2] Upserting to Pinecone...")
         step_start = time.time()
         
-        ai_model = "openai"
-        
-        if ai_model == "gemini":
-            embeddings_model = GoogleGenerativeAIEmbeddings(
-                model="models/embedding-001",
-                google_api_key=os.getenv("GEMINI_API_KEY")
-            )
-            log_msg(f"  → Using Gemini embeddings")
-        else:
-            embeddings_model = OpenAIEmbeddings(
-                model="text-embedding-3-small",
-                dimensions=1024,
-                api_key=os.getenv("OPENAI_API_KEY")
-            )
-            log_msg(f"  → Using OpenAI text-embedding-3-small (dim=1024)")
-        
-        texts = [doc['page_content'] for doc in documents]
-        embeddings = embeddings_model.embed_documents(texts)
-        
-        embed_time = time.time() - step_start
-        log_msg(f"  ✓ Generated {len(embeddings)} embeddings ({embed_time:.2f}s)")
-        
-        log_msg(f"[3/3] Uploading to Pinecone...")
-        step_start = time.time()
-        
-        pinecone_storage.delete_namespace(client_id, include_company=False)
-        log_msg(f"  → Cleared old vectors")
-        
-        success = pinecone_storage.upsert_products(client_id, documents, embeddings)
+        success = pinecone_storage.upsert_products(client_id, documents)
         
         upload_time = time.time() - step_start
         
         if success:
             log_msg(f"  ✓ Uploaded to Pinecone ({upload_time:.2f}s)")
         else:
-            log_msg(f"  ⚠️ Pinecone upload failed, check logs")
+            log_msg(f"  ⚠️ Pinecone upload failed")
         
         metadata_path = f"data/clients/{client_id}/portal_products_metadata.json"
         metadata = {
@@ -1208,8 +1359,7 @@ def _train_from_portal_products(client_id: str, products: list):
         log_msg(f"{'='*60}")
         log_msg(f"  📊 Timing Summary:")
         log_msg(f"     - Create documents:  {doc_time:.2f}s")
-        log_msg(f"     - Generate vectors:  {embed_time:.2f}s ({len(documents)} products)")
-        log_msg(f"     - Upload to cloud:   {upload_time:.2f}s")
+        log_msg(f"     - Cloud Sync:        {upload_time:.2f}s")
         log_msg(f"     - TOTAL:             {total_time:.2f}s")
         log_msg(f"{'='*60}\n")
     

@@ -77,7 +77,8 @@ def get_client_from_headers(request: Request) -> Dict:
         "ai_model": request.headers.get("X-AI-Model", "openai").lower(),
         "platform": platform,
         "platform_credentials": platform_credentials if platform_credentials else None,
-        "database_path": f"data/clients/{client_id}/conversations.db" if client_id else None
+        "database_path": f"data/clients/{client_id}/conversations.db" if client_id else None,
+        "website_url": request.headers.get("X-Website-URL", "").strip()
     }
 
 
@@ -118,28 +119,33 @@ def ensure_client_directory(client_id: str) -> None:
 
 class ClientManager:
     """
-    Minimal client manager for header-based client info.
-    Kept for backward compatibility with existing code.
+    Client manager that loads client info from data/clients.json.
     """
     
-    def __init__(self, registry_path: str = None):
-        """Initialize - no database needed."""
-        print("✅ ClientManager initialized (header-based mode)")
+    def __init__(self, registry_path: str = "data/clients.json"):
+        """Initialize and load client registry."""
+        self.registry_path = registry_path
+        self.clients = self._load_registry()
+        print(f"✅ ClientManager initialized (loaded {len(self.clients)} clients)")
+    
+    def _load_registry(self) -> Dict:
+        """Load client registry from JSON."""
+        import json
+        if os.path.exists(self.registry_path):
+            try:
+                with open(self.registry_path, 'r') as f:
+                    return json.load(f)
+            except:
+                return {}
+        return {}
     
     def get_client(self, client_id: str) -> Optional[Dict]:
-        """Return minimal client info for backward compatibility."""
-        if not client_id:
-            return None
-        return {
-            "client_id": client_id,
-            "ai_model": "openai",
-            "platform": "meta",
-            "database_path": f"data/clients/{client_id}/conversations.db"
-        }
+        """Return full client information from registry."""
+        return self.clients.get(client_id)
     
     def client_exists(self, client_id: str) -> bool:
-        """Always return True - validation done via headers."""
-        return bool(client_id)
+        """Check if client exists in registry."""
+        return client_id in self.clients
     
     def get_database_path(self, client_id: str) -> str:
         """Get database path for a client."""

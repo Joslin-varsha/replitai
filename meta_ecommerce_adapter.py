@@ -41,22 +41,26 @@ class MetaAdapter(EcommerceAdapter):
     
     def get_product(self, product_id: str) -> Optional[Dict]:
         """Get product from Meta database with variants."""
-        try:
-            response = requests.get(
-                self.base_url,
-                params={"action": "product", "id": product_id},
-                timeout=10
-            )
-            if response.status_code == 200:
-                result = response.json()
-                if result.get("success"):
-                    product = result.get("product", {})
-                    variants = result.get("variants", [])
-                    return self._normalize_product_with_variants(product, variants)
-            return None
-        except Exception as e:
-            print(f"Error getting Meta product: {e}")
-            return None
+
+        # try:
+        #     response = requests.get(
+        #         self.base_url,
+        #         params={"action": "product", "id": product_id},
+        #         timeout=10
+        #     )
+        #     if response.status_code == 200:
+        #         result = response.json()
+        #         if result.get("success"):
+        #             product = result.get("product", {})
+        #             variants = result.get("variants", [])
+        #             return self._normalize_product_with_variants(product, variants)
+        #     return None
+        # except Exception as e:
+        #     print(f"Error getting Meta product: {e}")
+
+        # The new architecture uses portal sync, no direct DB lookup needed for Meta.
+        # This prevents the 'localhost:8001 Connection Refused' errors in the terminal.
+        return None
     
     def track_shipment(self, order_id: str) -> Optional[Dict]:
         """Track shipment (not supported for Meta)."""
@@ -86,6 +90,7 @@ class MetaAdapter(EcommerceAdapter):
             "price": float(product.get("price", 0)),
             "currency": product.get("currency", "USD"),
             "image_url": product.get("image_url", ""),
+            "url": product.get("url", product.get("link", "")),
             "status": product.get("status", "active"),
             "source": "meta"
         }
@@ -94,19 +99,29 @@ class MetaAdapter(EcommerceAdapter):
         """Normalize Meta product with variants."""
         normalized = self._normalize_product(product)
         
+        variants_summary_list = []
         # Add variants
-        normalized["variants"] = [
-            {
+        normalized["variants"] = []
+        for v in variants:
+            v_title = v.get("variant_name") or f"{v.get('variant_type', '')}: {v.get('variant_value', '')}"
+            qty = int(v.get("quantity_in_stock", 0))
+            is_in_stock = qty > 0
+            stock_str = f"In Stock: {qty}" if is_in_stock else "Out of Stock"
+            
+            if v_title:
+                variants_summary_list.append(f"{v_title} ({stock_str})")
+
+            normalized["variants"].append({
                 "id": str(v.get("id", "")),
                 "sku": v.get("variant_sku", ""),
                 "name": v.get("variant_name", ""),
                 "type": v.get("variant_type", ""),
                 "value": v.get("variant_value", ""),
                 "price": float(v.get("price", 0)),
-                "quantity": int(v.get("quantity_in_stock", 0))
-            }
-            for v in variants
-        ]
+                "quantity": qty
+            })
+            
         normalized["variants_count"] = len(variants)
+        normalized["variants_summary"] = ", ".join(variants_summary_list) if variants_summary_list else ""
         
         return normalized

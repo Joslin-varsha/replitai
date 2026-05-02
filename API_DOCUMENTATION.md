@@ -147,6 +147,21 @@ GET /clients
 }
 ```
 
+### Delete Client
+
+```bash
+DELETE /client/{client_id}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Client 'meta_store_1' removed successfully from registry.",
+  "note": "Client data directory still exists and must be removed manually if desired."
+}
+```
+
 ---
 
 ## 3. Product Training

@@ -24,9 +24,6 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from langchain_openai import OpenAIEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from langchain_community.vectorstores import Chroma
 from client_manager import ClientManager
 from dotenv import load_dotenv
 
@@ -201,72 +198,34 @@ def train_from_meta(client_id: str, api_url: str):
     doc_time = time.time() - step_start
     print(f"  ✓ Created {len(documents)} documents ({doc_time:.2f}s)")
     
-    print(f"\n[4/4] Creating embeddings and training vector store...")
-    
-    embedding_model = os.getenv("EMBEDDING_MODEL", "openai").lower()
+    print(f"\n[4/4] Creating embeddings and training Pinecone store...")
     
     try:
-        step_start = time.time()
-        if embedding_model == "gemini":
-            embeddings = GoogleGenerativeAIEmbeddings(
-                model="models/embedding-001",
-                google_api_key=os.getenv("GEMINI_API_KEY")
-            )
-            print(f"  → Using Gemini embeddings")
-        else:
-            embeddings = OpenAIEmbeddings(
-                model="text-embedding-3-small",
-                api_key=os.getenv("OPENAI_API_KEY")
-            )
-            print(f"  → Using OpenAI text-embedding-3-small (fast model)")
-        init_time = time.time() - step_start
-        print(f"  ✓ Embeddings initialized ({init_time:.2f}s)")
-        
-        vector_store_path = f"data/clients/{client_id}/chroma_db"
-        
-        import shutil
-        if os.path.exists(vector_store_path):
-            shutil.rmtree(vector_store_path)
-        os.makedirs(vector_store_path, exist_ok=True)
+        from pinecone_storage import pinecone_storage
         
         step_start = time.time()
-        vector_store = Chroma.from_documents(
-            documents=documents,
-            embedding=embeddings,
-            persist_directory=vector_store_path,
-            collection_name="products"
-        )
+        success = pinecone_storage.upsert_products(client_id, documents)
         embed_time = time.time() - step_start
-        print(f"  ✓ Embeddings created ({embed_time:.2f}s) - {embed_time/len(documents):.2f}s per product")
         
-        step_start = time.time()
-        vector_store.persist()
-        persist_time = time.time() - step_start
-        print(f"  ✓ Vector store persisted ({persist_time:.2f}s)")
-        
-        total_time = time.time() - total_start
-        print(f"\n{'='*70}")
-        print(f"✅ Training Complete!")
-        print(f"{'='*70}")
-        print(f"  📊 Timing Summary:")
-        print(f"     - Fetch products:    {fetch_time:.2f}s")
-        print(f"     - Create documents:  {doc_time:.2f}s")
-        print(f"     - Init embeddings:   {init_time:.2f}s")
-        print(f"     - Generate vectors:  {embed_time:.2f}s ({len(documents)} products)")
-        print(f"     - Persist to disk:   {persist_time:.2f}s")
-        print(f"     - TOTAL:             {total_time:.2f}s")
-        print(f"{'='*70}")
-        
-        try:
-            from gcs_storage import gcs_storage
-            if gcs_storage.use_gcs:
-                print(f"\n[ASYNC] Starting background GCS upload...")
-                gcs_storage.sync_to_gcs_async(client_id)
-                print(f"  ✓ Training finished! GCS upload continues in background.")
-        except Exception as e:
-            print(f"  ⚠️ GCS sync skipped: {e}")
-        
-        return True
+        if success:
+            print(f"  ✓ Training complete!")
+            print(f"  ✓ Product data synced to Pinecone namespace: {client_id}")
+            print(f"  ✓ Created {len(documents)} embeddings (1 per product)")
+            
+            total_time = time.time() - total_start
+            print(f"\n{'='*70}")
+            print(f"✅ Training Complete!")
+            print(f"{'='*70}")
+            print(f"  📊 Timing Summary:")
+            print(f"     - Fetch products:    {fetch_time:.2f}s")
+            print(f"     - Create documents:  {doc_time:.2f}s")
+            print(f"     - Pinecone Upsert:   {embed_time:.2f}s ({len(documents)} products)")
+            print(f"     - TOTAL:             {total_time:.2f}s")
+            print(f"{'='*70}")
+        else:
+            print(f"  ❌ Pinecone upsert failed")
+            
+        return success
         
     except Exception as e:
         print(f"  ❌ Error training vector store: {e}")
