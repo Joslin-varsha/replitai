@@ -5,30 +5,29 @@ Just send: client_id, user_id, message → Get response
 """
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Dict, Any, List
 import os
 import sys
 import requests
+import json
 from dotenv import load_dotenv
 
 # Load .env file - MUST be done before importing local modules like pinecone_storage
 load_dotenv()
 
+from fastapi.middleware.cors import CORSMiddleware
 from chat_controller import ChatController
 from client_manager import get_client_from_headers, validate_client_headers, ensure_client_directory
 from gcs_storage import gcs_storage
 from pinecone_storage import pinecone_storage
 
-from fastapi.middleware.cors import CORSMiddleware
-
 app = FastAPI(title="WhatsApp AI Chatbot", version="3.0.0")
 
-# Add CORS middleware to allow requests from the chat widget
+# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # For production, replace with your actual website URL
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -36,8 +35,7 @@ app.add_middleware(
 
 chat_controller = ChatController()
 
-# Serve the chat widget script professionally from /static
-app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 
 @app.on_event("startup")
@@ -136,6 +134,164 @@ class CompanyInfoResponse(BaseModel):
     error: Optional[str] = None
 
 
+@app.post("/proxy/cart/add")
+async def proxy_cart_add(request: Request):
+    """
+    Proxy 'Add to Cart' requests to Shopify.
+    """
+    try:
+        body = await request.json()
+        
+        # 1. Resolve client config from headers
+        from client_manager import get_client_from_headers
+        client_info = get_client_from_headers(request)
+        client_id = client_info.get("client_id") or request.headers.get("X-Client-ID", "shopify_store_1")
+        
+        # 2. Merge intelligently with stored config
+        client_config = chat_controller.config_manager.get_config(client_id)
+        print(f"🛒 [CART PROXY] Resolved Client ID: {client_id}")
+        
+        if not client_config or not client_config.get("platform_credentials"):
+            # Fallback 1: Try manual reload from various paths
+            print(f"⚠️ [CART PROXY] Config missing for {client_id}, attempting manual reload...")
+            import json
+            possible_paths = [
+                "data/clients_configs.json", 
+                "data/client_configs.json",
+                "/app/data/clients_configs.json"
+            ]
+            for path in possible_paths:
+                if os.path.exists(path):
+                    try:
+                        with open(path, 'r') as f:
+                            all_configs = json.load(f)
+                            if client_id in all_configs:
+                                client_config = all_configs[client_id]
+                                print(f"✅ [CART PROXY] Found config in {path}")
+                                break
+                    except: continue
+
+        # 🚨 Fallback 2: EMERGENCY HARDCODED BYPASS for shopify_store_1
+        if client_id == "shopify_store_1" and (not client_config or not client_config.get("platform_credentials")):
+            print(f"🚨 [CART PROXY] Emergency Bypass triggered for {client_id}")
+            client_config = {
+                "platform": "shopify",
+                "platform_credentials": {
+                    "store_url": "https://mayilo.in",
+                    "access_token": os.getenv("SHOPIFY_ACCESS_TOKEN")
+                }
+            }
+
+        if client_info:
+            header_platform = request.headers.get("X-Platform")
+            for k, v in client_info.items():
+                if v not in [None, "", {}]:
+                    if k == "platform" and not header_platform:
+                        continue
+                    if k == "platform_credentials" and isinstance(v, dict):
+                        existing_creds = client_config.get("platform_credentials", {})
+                        client_config[k] = {**existing_creds, **v}
+                    else:
+                        client_config[k] = v
+        
+        if not client_config:
+            print(f"❌ [CART PROXY] Error: Client {client_id} not found in any config file.")
+            return {"error": "Client configuration not found", "success": False}
+
+        # 3. Extract Shopify Store URL
+        creds = client_config.get("platform_credentials", {})
+        store_url = creds.get("store_url") or client_config.get("website_url")
+        
+        if not store_url:
+            print(f"❌ [CART PROXY] Error: Store URL not found in config for {client_id}")
+            return {"error": "Store URL not configured for this client", "success": False}
+
+        store_url = store_url.rstrip('/')
+        
+        # 4. Clean and format the body for Shopify + SMART ID RESOLUTION
+        access_token = creds.get("access_token")
+        if isinstance(body, dict) and "items" in body:
+            for item in body["items"]:
+                orig_id = str(item.get("id", ""))
+                target_size = item.get("properties", {}).get("Size") or item.get("properties", {}).get("size")
+                matched_id = None
+                
+                print(f"\n--- [CART PROXY DEBUG] ---")
+                print(f"Original ID from Widget: {orig_id}")
+                print(f"Selected Size from Widget: {target_size}")
+
+                if access_token:
+                    try:
+                        # Try to see if this ID is a PRODUCT ID
+                        v_url = f"{store_url}/admin/api/2024-01/products/{orig_id}.json"
+                        print(f"📡 [CART PROXY] Looking up Product ID on Shopify: {v_url}")
+                        v_res = requests.get(v_url, headers={"X-Shopify-Access-Token": access_token}, timeout=5)
+                        
+                        if v_res.status_code == 200:
+                            print(f"🕵️ [CART PROXY] ID {orig_id} is a PRODUCT ID. Resolving variant...")
+                            v_data = v_res.json()
+                            variants = v_data.get("product", {}).get("variants", [])
+                            
+                            if target_size and variants:
+                                for v in variants:
+                                    opts = [str(v.get("option1", "")).lower(), str(v.get("option2", "")).lower(), str(v.get("option3", "")).lower()]
+                                    print(f"   - Checking variant {v.get('id')} options: {opts}")
+                                    if any(target_size.lower() in o for o in opts if o):
+                                        matched_id = v.get("id")
+                                        break
+                            
+                            if not matched_id and variants:
+                                matched_id = variants[0].get("id")
+                                print(f"⚠️ [CART PROXY] No size match. Falling back to first variant ID: {matched_id}")
+                            
+                            if matched_id:
+                                print(f"✅ [CART PROXY] Swapped {orig_id} -> {matched_id}")
+                                item["id"] = int(matched_id)
+                        else:
+                            print(f"❌ [CART PROXY] Shopify Admin API failed (Status {v_res.status_code}): {v_res.text[:200]}")
+                            item["id"] = int(orig_id)
+                    except Exception as e:
+                        print(f"⚠️ [CART PROXY] Error during ID resolution: {e}")
+                        item["id"] = int(orig_id)
+                else:
+                    print(f"🚨 [CART PROXY] CRITICAL: Access Token missing for {client_id}. Cannot fix Product ID!")
+                    try:
+                        item["id"] = int(orig_id)
+                    except:
+                        pass
+                
+                print(f"Final Matched Variant ID for this item: {item['id']}")
+        
+        # 5. Forward the request to Shopify
+        print(f"\n--- [CART PROXY FINAL PAYLOAD] ---")
+        import json
+        payload_str = json.dumps(body, indent=2)
+        print(payload_str)
+        print(f"Forwarding to: {store_url}/cart/add.js")
+        
+        response = requests.post(
+            f"{store_url}/cart/add.js",
+            json=body,
+            headers={"Content-Type": "application/json"},
+            timeout=10
+        )
+        
+        print(f"--- [CART PROXY SHOPIFY RESPONSE] ---")
+        print(f"Status: {response.status_code}")
+        
+        try:
+            return response.json()
+        except Exception as e:
+            print(f"⚠️ [CART PROXY] Shopify sent non-JSON response: {e}")
+            return {
+                "error": "Invalid Shopify response",
+                "status_code": response.status_code,
+                "text": response.text[:300]
+            }
+    except Exception as e:
+        print(f"[CART PROXY] Error: {e}")
+        return {"error": str(e), "success": False}
+
 @app.get("/")
 async def root():
     """API status - SaaS Ready."""
@@ -230,6 +386,22 @@ async def storage_status():
     return result
 
 
+@app.get("/debug/sample/{client_id}")
+async def debug_sample(client_id: str):
+    """Peek inside Pinecone for a sample product."""
+    try:
+        from pinecone_storage import pinecone_storage
+        # Search for anything to get a sample
+        results = pinecone_storage.index.query(
+            namespace=client_id,
+            vector=[0.0] * 1536, 
+            top_k=1,
+            include_metadata=True
+        )
+        return results.to_dict()
+    except Exception as e:
+        return {"error": str(e)}
+
 @app.get("/debug/{client_id}")
 async def debug_client(client_id: str):
     """Debug endpoint to check training status for a client (Pinecone)."""
@@ -316,7 +488,7 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
         if result.get("success"):
             return ChatResponse(
                 success=True,
-                answer=result["answer"].replace("**", "").replace("*", ""),
+                answer=result["answer"],
                 sources=result.get("sources", []),
                 cost=result.get("cost", 0.0),
                 handoff_to_agent=result.get("handoff_to_agent", False),
@@ -343,13 +515,24 @@ async def chat(request: ChatRequest, req: Request) -> ChatResponse:
 def _run_training(client_id: str, platform: str, api_url: str, credentials: dict = None, ai_model: str = "openai"):
     """Background task: Run training without blocking API."""
     try:
+        from pinecone_storage import pinecone_storage
         print(f"\n[TRAIN] Starting training for {client_id}")
+        print(f"[TRAIN] Wiping old memory for {client_id} to prevent stale IDs...")
+        pinecone_storage.delete_namespace(client_id)
+        
         print(f"[TRAIN] Platform: {platform}, AI Model: {ai_model}")
         print(f"[TRAIN] Credentials provided: {bool(credentials)}")
         if credentials:
             print(f"[TRAIN] Credential keys: {list(credentials.keys())}")
         
         if platform == "shopify" and credentials:
+            store_url = credentials.get("store_url")
+            token = credentials.get("access_token")
+            token_preview = f"{token[:6]}...{token[-4:]}" if token else "None"
+            
+            print(f"🚀 [TRAIN DEBUG] Using Store URL: {store_url}")
+            print(f"🚀 [TRAIN DEBUG] Using Token: {token_preview}")
+            
             # Use header-based credentials for Shopify
             products = _fetch_shopify_products(credentials)
             if products:
@@ -384,6 +567,38 @@ def _run_training(client_id: str, platform: str, api_url: str, credentials: dict
         import traceback
         traceback.print_exc()
 
+
+@app.get("/train/{client_id}")
+async def train_client_get(client_id: str, background_tasks: BackgroundTasks):
+    """Browser-friendly training link."""
+    try:
+        client_config = chat_controller.config_manager.get_config(client_id)
+        if not client_config:
+            # Emergency fallback for shopify_store_1
+            if client_id == "shopify_store_1":
+                client_config = {
+                    "platform": "shopify",
+                    "platform_credentials": {
+                        "store_url": "https://mayilo.in",
+                        "access_token": os.getenv("SHOPIFY_ACCESS_TOKEN")
+                    }
+                }
+            else:
+                return {"success": False, "error": f"Client {client_id} not found"}
+        
+        platform = client_config.get("platform", "shopify")
+        credentials = client_config.get("platform_credentials")
+        ai_model = client_config.get("ai_model", "openai")
+        api_url = "https://ai-widget-service-ogh7ys5qrq-uc.a.run.app"
+        
+        background_tasks.add_task(_run_training, client_id, platform, api_url, credentials, ai_model)
+        return {
+            "success": True, 
+            "client_id": client_id, 
+            "message": f"Training started for {client_id} via browser."
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 @app.post("/train", response_model=TrainResponse)
 async def train_client(req: Request, background_tasks: BackgroundTasks, api_url: str = "http://localhost:5000") -> TrainResponse:
@@ -605,21 +820,68 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
         documents = []
         for product in products:
             import re
+            
+            name = product.get("title") if platform == "shopify" else product.get("name")
+            variants = product.get("variants", []) if platform == "shopify" else []
+            first_variant = variants[0] if variants else {}
+            
+            print(f"\n[TRAIN DEBUG] ---")
+            print(f"  Product: {name}")
+            print(f"  Variant ID: {first_variant.get('id')}")
+            print(f"  Product ID: {product.get('id')}")
+            
             if platform == "shopify":
                 # Shopify product format
                 product_id = str(product.get("id", ""))
                 name = product.get("title", "")
+                
+                variants = product.get("variants", [])
+                first_variant = variants[0] if variants else None
+                
+                if not first_variant:
+                    print(f"❌ [TRAIN DEBUG] Skipping {name} - No variants found!")
+                    continue
+
                 handle = product.get("handle", "")
                 description = (product.get("body_html") or "").replace("<br>", "\n").replace("</p>", "\n")
                 description = re.sub('<[^<]+?>', '', description).strip()
                 
-                variants = product.get("variants", [])
+                sizes_list = []
+                for v in variants:
+                    # Collect all unique option values (Size, Color, etc.)
+                    for i in range(1, 4):
+                        opt = v.get(f"option{i}")
+                        if opt and opt not in sizes_list:
+                            sizes_list.append(str(opt))
+                
+                sizes_str = ", ".join(sizes_list)
+                
+                print(f"📦 [TRAIN DEBUG] ALL VARIANTS for {name}:")
+                for v in variants:
+                    print(f"  - {v.get('title')}")
+
+                print(f"""
+✅ [TRAIN PRODUCT]
+Name: {name}
+Product ID: {product_id}
+Variant ID: {first_variant.get('id')}
+Sizes: {sizes_str}
+""")
+
+                v_map_list = []
+                for v in variants:
+                    v_title = v.get("title", "")
+                    v_id = v.get("id", "")
+                    if v_title and v_id:
+                        v_map_list.append(f"{v_title}:{v_id}")
+                variant_map = "|".join(v_map_list)
+
                 first_variant = variants[0] if variants else {}
                 price = first_variant.get("price", "0")
                 compare_at_price = first_variant.get("compare_at_price", "")
                 sku = first_variant.get("sku", "")
                 inventory_quantity = first_variant.get("inventory_quantity")
-                currency = "USD"
+                currency = "INR"
                 
                 vendor = product.get("vendor", "")
                 product_type = product.get("product_type", "")
@@ -681,7 +943,11 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
             documents.append({
                 "page_content": f"Product: {name}\nID: {product_id}\nPrice: {currency} {price}\nDescription: {description[:500]}\nAvailability: {availability}",
                 "metadata": {
+                    "id": str(first_variant.get("id", product_id)) if platform == "shopify" and first_variant else str(product_id),
                     "product_id": str(product_id),
+                    "variant_id": str(first_variant.get("id", product_id)) if platform == "shopify" and first_variant else str(product_id),
+                    "variant_map": str(variant_map) if platform == "shopify" else "",
+                    "variants": json.dumps(variants) if platform == "shopify" else "[]",
                     "name": str(name),
                     "price": str(price),
                     "compare_at_price": str(compare_at_price),
@@ -694,7 +960,8 @@ def _train_products_to_pinecone(client_id: str, products: list, platform: str, a
                     "url": str(url),
                     "availability": str(availability),
                     "on_sale": "true" if on_sale else "false",
-                    "source": str(platform)
+                    "source": str(platform),
+                    "sizes": str(sizes_str)
                 }
             })
         
@@ -1321,7 +1588,8 @@ def _train_from_portal_products(client_id: str, products: list):
                     'url': url,
                     'availability': availability,
                     'on_sale': 'true' if on_sale else 'false',
-                    'source': 'portal_api'
+                    'source': 'portal_api',
+                    'variant_id': product_id
                 }
             })
         
@@ -1401,6 +1669,7 @@ async def clear_chat(client_id: str, user_id: str):
             "success": False,
             "error": str(e)
         }
+
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ class PineconeStorage:
         
         if self.enabled:
             try:
+                print(f"[Pinecone] Connecting to host: {self.host}...")
                 self.pc = Pinecone(api_key=self.api_key)
                 self.index = self.pc.Index(host=self.host)
                 print(f"[Pinecone] Connected to index at {self.host}")
@@ -90,10 +91,12 @@ class PineconeStorage:
                 product_id = str(meta.get('product_id', meta.get('id', f'product_{i}')))
                 name = meta.get('name', meta.get('product', meta.get('title', '')))
                 
+                print(f"DEBUG VECTOR: id={product_id}, name={name}, variant_id={meta.get('variant_id')}")
                 vectors.append({
                     'id': product_id,
                     'values': embedding,
                     'metadata': {
+                        'text': doc['page_content'],
                         'page_content': doc['page_content'],
                         'product_id': product_id,
                         'name': name,
@@ -109,6 +112,9 @@ class PineconeStorage:
                         'availability': str(meta.get('availability', '')),
                         'on_sale': str(meta.get('on_sale', 'false')).lower(),
                         'source': str(meta.get('source', 'portal')),
+                        'variant_id': str(meta.get('variant_id', product_id)),
+                        'sizes': str(meta.get('sizes', '')),
+                        'variant_map': str(meta.get('variant_map', '')),
                     }
                 })
             
@@ -243,6 +249,31 @@ class PineconeStorage:
         except Exception as e:
             print(f"[Pinecone] Company info search failed: {e}")
             return []
+    
+    def get_vector_store(self, namespace: str):
+        """Returns a LangChain Pinecone vector store instance for RAG."""
+        if not self.enabled:
+            return None
+            
+        try:
+            from langchain_pinecone import PineconeVectorStore
+            from langchain_openai import OpenAIEmbeddings
+            
+            embeddings = OpenAIEmbeddings(
+                model="text-embedding-3-small",
+                dimensions=1024,
+                api_key=os.getenv("OPENAI_API_KEY")
+            )
+            
+            return PineconeVectorStore(
+                index=self.index,
+                embedding=embeddings,
+                namespace=namespace,
+                text_key="page_content"
+            )
+        except Exception as e:
+            print(f"[Pinecone] Error getting vector store: {e}")
+            return None
     
     def delete_namespace(self, client_id: str, include_company: bool = True) -> bool:
         """Delete all vectors in a client's namespace (for retraining)."""
@@ -448,9 +479,8 @@ class PineconeStorage:
                 print(f"[Pinecone] Fast fetch failed, falling back to query. Error: {fetch_err}")
                 
             # --- FALLBACK: EVENTUAL CONSISTENCY QUERY ---
-            # Most Pinecone indexes are 1536 (OpenAI) or 768 (Gemini)
-            # Use 0.1 to avoid zero-vector rejection
-            dummy_vector = [0.1] * 1536 
+            # Use 1024 to match your Pinecone index dimension
+            dummy_vector = [0.1] * 1024 
             
             results = self.index.query(
                 vector=dummy_vector,

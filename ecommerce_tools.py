@@ -12,9 +12,58 @@ from meta_ecommerce_adapter import MetaAdapter
 class EcommerceTools:
     """E-commerce operations wrapper."""
     
-    def __init__(self):
+    def __init__(self, client_id: str = None):
         """Initialize e-commerce tools."""
         self.adapters = {}
+        self.client_id = client_id
+    
+    def get_available_tools(self) -> List[Dict]:
+        """Get tool definitions for function calling."""
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_products",
+                    "description": "Search for products by name, category, or attributes like color and style.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string", "description": "The search query (e.g., 'blue polo shirt')"},
+                            "limit": {"type": "integer", "description": "Number of products to return (default 5)"}
+                        },
+                        "required": ["query"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "check_availability",
+                    "description": "Check if a specific product or variant is in stock.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "product_id": {"type": "string", "description": "The product or variant ID to check"}
+                        },
+                        "required": ["product_id"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_order_status",
+                    "description": "Get the status and tracking information for an order.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "order_id": {"type": "string", "description": "The order ID to track"}
+                        },
+                        "required": ["order_id"]
+                    }
+                }
+            }
+        ]
     
     def create_adapter(self, platform_type: str, config: Dict) -> Optional[Any]:
         """Create platform adapter from config."""
